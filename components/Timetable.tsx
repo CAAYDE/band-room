@@ -158,8 +158,9 @@ export default function Timetable({
         <div
           className="grid min-w-max"
           style={{
+            // 행 높이 46px − m-px 여백 2px = 버튼 44px. 터치 타겟 최소치를 버튼 자체가 만족해야 한다.
             gridTemplateColumns: "3.25rem repeat(7, minmax(6rem, 1fr))",
-            gridTemplateRows: `2.25rem repeat(${HOURS.length}, 2.75rem)`,
+            gridTemplateRows: `2.25rem repeat(${HOURS.length}, 2.875rem)`,
           }}
         >
           {/* 좌상단 빈 칸 — 시간 축과 같이 고정된다 */}

@@ -127,6 +127,10 @@ function BookingForm({
   const [startHour, setStartHour] = useState(initialStart);
   const [endHour, setEndHour] = useState(initialEnd || Math.min(initialStart + 2, CLOSE_HOUR));
   const [teamName, setTeamName] = useState(isEdit ? state.reservation.team_name : "");
+  // React 19 는 form action 이 끝나면 비제어 입력을 리셋한다. 겹침으로 실패했을 때
+  // 사용자가 쓰던 메모와 PIN 이 날아가면 안 되므로 전부 제어 컴포넌트로 둔다.
+  const [memo, setMemo] = useState(isEdit ? (state.reservation.memo ?? "") : "");
+  const [pin, setPin] = useState("");
   const nameLoaded = useRef(false);
 
   // 팀 이름만 기억한다. PIN 은 절대 저장하지 않는다.
@@ -242,6 +246,8 @@ function BookingForm({
           maxLength={4}
           required
           autoComplete="off"
+          value={pin}
+          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
           className={inputClass}
           placeholder="••••"
         />
@@ -256,7 +262,8 @@ function BookingForm({
         <input
           name="memo"
           maxLength={100}
-          defaultValue={isEdit ? (state.reservation.memo ?? "") : ""}
+          value={memo}
+          onChange={(e) => setMemo(e.target.value)}
           className={inputClass}
           placeholder="예: 정기공연 연습"
         />
@@ -300,6 +307,8 @@ function DetailPanel({
     null,
   );
   const [confirming, setConfirming] = useState(false);
+  // 생성 폼과 같은 이유로 제어 컴포넌트. PIN 을 틀렸을 때 입력이 사라지지 않는다.
+  const [pin, setPin] = useState("");
 
   useEffect(() => {
     if (result?.ok) onClose();
@@ -351,6 +360,8 @@ function DetailPanel({
               required
               autoFocus
               autoComplete="off"
+              value={pin}
+              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
               className={inputClass}
               placeholder="••••"
             />
