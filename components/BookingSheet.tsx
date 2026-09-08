@@ -1,0 +1,388 @@
+"use client";
+
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import {
+  cancelReservationAction,
+  createReservationAction,
+  updateReservationAction,
+  type ActionState,
+} from "@/app/actions";
+import {
+  CLOSE_HOUR,
+  MAX_DURATION_HOURS,
+  formatHour,
+  formatRangeKo,
+  toKST,
+  weekdayKo,
+} from "@/lib/time";
+import type { Reservation } from "@/lib/supabase";
+
+const TEAM_NAME_KEY = "band-room:team-name";
+
+export type SheetState =
+  | { mode: "create"; date: string; hour: number; occupied: number[] }
+  | { mode: "detail"; reservation: Reservation }
+  | { mode: "edit"; reservation: Reservation; date: string; occupied: number[] }
+  | null;
+
+type Props = {
+  state: SheetState;
+  roomId: string;
+  onClose: () => void;
+  onEdit: (reservation: Reservation) => void;
+};
+
+/** 모바일에서는 바텀시트, PC 에서는 가운데 모달. */
+export default function BookingSheet({ state, roomId, onClose, onEdit }: Props) {
+  if (!state) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+      role="dialog"
+      aria-modal="true"
+    >
+      <button
+        aria-label="닫기"
+        className="absolute inset-0 bg-black/40"
+        onClick={onClose}
+        tabIndex={-1}
+      />
+      {/* max-h 를 dvh 로 잡아야 모바일 키보드가 올라와도 제출 버튼이 잘리지 않는다. */}
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto overscroll-contain rounded-t-2xl bg-white shadow-xl sm:rounded-2xl dark:bg-neutral-900">
+        <div className="p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {state.mode === "detail" ? (
+            <DetailPanel
+              reservation={state.reservation}
+              onClose={onClose}
+              onEdit={onEdit}
+            />
+          ) : (
+            <BookingForm state={state} roomId={roomId} onClose={onClose} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function Header({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div className="mb-4">
+      <h2 className="text-lg font-semibold">{title}</h2>
+      {sub ? <p className="mt-0.5 text-sm text-neutral-500">{sub}</p> : null}
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium text-neutral-600 dark:text-neutral-400">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+const inputClass =
+  "w-full min-h-11 rounded-lg border border-neutral-300 bg-white px-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-800 dark:focus:border-neutral-300";
+
+function Message({ state }: { state: ActionState }) {
+  if (!state || state.ok) return null;
+  return (
+    <p
+      role="alert"
+      className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300"
+    >
+      {state.message}
+    </p>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function BookingForm({
+  state,
+  roomId,
+  onClose,
+}: {
+  state: Exclude<SheetState, null> & { mode: "create" | "edit" };
+  roomId: string;
+  onClose: () => void;
+}) {
+  const isEdit = state.mode === "edit";
+  const action = isEdit ? updateReservationAction : createReservationAction;
+  const [result, formAction, pending] = useActionState<ActionState, FormData>(action, null);
+
+  // 브라우저 로컬 시각이 아니라 KST 로 읽는다.
+  const initialStart = isEdit
+    ? toKST(state.reservation.starts_at).getHours()
+    : (state as { hour: number }).hour;
+  const initialEndRaw = isEdit ? toKST(state.reservation.ends_at).getHours() : 0;
+  const initialEnd = isEdit ? (initialEndRaw === 0 ? 24 : initialEndRaw) : 0;
+
+  const [startHour, setStartHour] = useState(initialStart);
+  const [endHour, setEndHour] = useState(initialEnd || Math.min(initialStart + 2, CLOSE_HOUR));
+  const [teamName, setTeamName] = useState(isEdit ? state.reservation.team_name : "");
+  const nameLoaded = useRef(false);
+
+  // 팀 이름만 기억한다. PIN 은 절대 저장하지 않는다.
+  useEffect(() => {
+    if (isEdit || nameLoaded.current) return;
+    nameLoaded.current = true;
+    try {
+      const saved = localStorage.getItem(TEAM_NAME_KEY);
+      if (saved) setTeamName(saved);
+    } catch {
+      /* 시크릿 모드 등에서 접근이 막힐 수 있다. 무시한다. */
+    }
+  }, [isEdit]);
+
+  useEffect(() => {
+    if (result?.ok) {
+      try {
+        if (teamName.trim()) localStorage.setItem(TEAM_NAME_KEY, teamName.trim());
+      } catch {
+        /* 무시 */
+      }
+      onClose();
+    }
+  }, [result, onClose, teamName]);
+
+  /** 시작 시각 이후 처음 막혀 있는 시간까지만 종료 시각으로 고를 수 있다. */
+  const endOptions = useMemo(() => {
+    const blocked = new Set(state.occupied);
+    const out: number[] = [];
+    for (let h = startHour + 1; h <= Math.min(startHour + MAX_DURATION_HOURS, CLOSE_HOUR); h++) {
+      out.push(h);
+      if (blocked.has(h)) break;
+    }
+    return out;
+  }, [startHour, state.occupied]);
+
+  useEffect(() => {
+    if (endOptions.length && !endOptions.includes(endHour)) setEndHour(endOptions[0]);
+  }, [endOptions, endHour]);
+
+  const startOptions = useMemo(() => {
+    const blocked = new Set(state.occupied);
+    const out: number[] = [];
+    for (let h = 9; h < CLOSE_HOUR; h++) if (!blocked.has(h) || h === initialStart) out.push(h);
+    return out;
+  }, [state.occupied, initialStart]);
+
+  const date = state.date;
+
+  return (
+    <form action={formAction} className="space-y-4">
+      <Header
+        title={isEdit ? "예약 수정" : "예약하기"}
+        sub={`${date.slice(5).replace("-", "/")}(${weekdayKo(new Date(`${date}T00:00:00+09:00`))})`}
+      />
+
+      <input type="hidden" name="date" value={date} />
+      <input type="hidden" name="roomId" value={roomId} />
+      {isEdit ? <input type="hidden" name="reservationId" value={state.reservation.id} /> : null}
+
+      <Field label="팀 이름">
+        <input
+          name="teamName"
+          value={teamName}
+          onChange={(e) => setTeamName(e.target.value)}
+          required
+          maxLength={20}
+          readOnly={isEdit}
+          autoComplete="off"
+          className={`${inputClass} ${isEdit ? "opacity-60" : ""}`}
+          placeholder="예: 검정치마"
+        />
+      </Field>
+
+      <div className="flex items-end gap-2">
+        <Field label="시작">
+          <select
+            name="startHour"
+            value={startHour}
+            onChange={(e) => setStartHour(Number(e.target.value))}
+            className={inputClass}
+          >
+            {startOptions.map((h) => (
+              <option key={h} value={h}>
+                {formatHour(h)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <span className="pb-2.5 text-neutral-400">–</span>
+        <Field label="종료">
+          <select
+            name="endHour"
+            value={endHour}
+            onChange={(e) => setEndHour(Number(e.target.value))}
+            className={inputClass}
+          >
+            {endOptions.map((h) => (
+              <option key={h} value={h}>
+                {formatHour(h)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      </div>
+
+      <Field label="PIN 4자리">
+        <input
+          name="pin"
+          type="password"
+          inputMode="numeric"
+          pattern="[0-9]{4}"
+          maxLength={4}
+          required
+          autoComplete="off"
+          className={inputClass}
+          placeholder="••••"
+        />
+      </Field>
+      {!isEdit ? (
+        <p className="-mt-2 text-xs text-neutral-500">
+          처음 쓰는 팀 이름이면 이 PIN으로 팀이 만들어집니다. 팀원끼리 공유하세요.
+        </p>
+      ) : null}
+
+      <Field label="메모 (선택)">
+        <input
+          name="memo"
+          maxLength={100}
+          defaultValue={isEdit ? (state.reservation.memo ?? "") : ""}
+          className={inputClass}
+          placeholder="예: 정기공연 연습"
+        />
+      </Field>
+
+      <Message state={result} />
+
+      <div className="flex gap-2 pt-1">
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-11 flex-1 rounded-lg border border-neutral-300 font-medium dark:border-neutral-700"
+        >
+          닫기
+        </button>
+        <button
+          type="submit"
+          disabled={pending}
+          className="min-h-11 flex-[2] rounded-lg bg-neutral-900 font-medium text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+        >
+          {pending ? "처리 중…" : isEdit ? "수정하기" : "예약하기"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function DetailPanel({
+  reservation,
+  onClose,
+  onEdit,
+}: {
+  reservation: Reservation;
+  onClose: () => void;
+  onEdit: (reservation: Reservation) => void;
+}) {
+  const [result, formAction, pending] = useActionState<ActionState, FormData>(
+    cancelReservationAction,
+    null,
+  );
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    if (result?.ok) onClose();
+  }, [result, onClose]);
+
+  const starts = new Date(reservation.starts_at);
+  const started = starts.getTime() <= Date.now();
+
+  return (
+    <div className="space-y-4">
+      <Header
+        title={reservation.team_name}
+        sub={formatRangeKo(starts, new Date(reservation.ends_at))}
+      />
+
+      {reservation.memo ? (
+        <p className="rounded-lg bg-neutral-100 px-3 py-2 text-sm dark:bg-neutral-800">
+          {reservation.memo}
+        </p>
+      ) : null}
+
+      {started ? (
+        <p className="text-sm text-neutral-500">이미 시작된 예약은 변경할 수 없습니다.</p>
+      ) : !confirming ? (
+        <div className="flex gap-2">
+          <button
+            onClick={() => onEdit(reservation)}
+            className="min-h-11 flex-1 rounded-lg bg-neutral-900 font-medium text-white dark:bg-white dark:text-neutral-900"
+          >
+            수정하기
+          </button>
+          <button
+            onClick={() => setConfirming(true)}
+            className="min-h-11 flex-1 rounded-lg border border-red-300 font-medium text-red-600 dark:border-red-800 dark:text-red-400"
+          >
+            예약 취소
+          </button>
+        </div>
+      ) : (
+        <form action={formAction} className="space-y-3">
+          <input type="hidden" name="reservationId" value={reservation.id} />
+          <Field label="PIN 4자리">
+            <input
+              name="pin"
+              type="password"
+              inputMode="numeric"
+              pattern="[0-9]{4}"
+              maxLength={4}
+              required
+              autoFocus
+              autoComplete="off"
+              className={inputClass}
+              placeholder="••••"
+            />
+          </Field>
+          <Message state={result} />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="min-h-11 flex-1 rounded-lg border border-neutral-300 font-medium dark:border-neutral-700"
+            >
+              뒤로
+            </button>
+            <button
+              type="submit"
+              disabled={pending}
+              className="min-h-11 flex-1 rounded-lg bg-red-600 font-medium text-white disabled:opacity-50"
+            >
+              {pending ? "취소 중…" : "예약 취소"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {started ? (
+        <button
+          onClick={onClose}
+          className="min-h-11 w-full rounded-lg border border-neutral-300 font-medium dark:border-neutral-700"
+        >
+          닫기
+        </button>
+      ) : null}
+    </div>
+  );
+}

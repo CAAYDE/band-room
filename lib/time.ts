@@ -1,0 +1,112 @@
+import { TZDate } from "@date-fns/tz";
+import { addDays, addWeeks, startOfWeek } from "date-fns";
+
+/**
+ * 전 구간 Asia/Seoul 고정.
+ *
+ * Vercel 서버는 UTC 로 돈다. "이번 주"의 경계도 "지난 시간대" 판정도 서버 로컬
+ * 시각으로 계산하면 한국 시각과 어긋난다. 그래서 날짜 계산은 전부 TZDate 위에서
+ * 하고, Date 의 로컬 메서드(getHours/getDay 등)는 이 파일 밖에서 쓰지 않는다.
+ */
+export const TZ = "Asia/Seoul";
+
+/** 운영 시간: 09:00 시작 슬롯부터 23:00 시작 슬롯까지 (= 24:00 종료). */
+export const OPEN_HOUR = 9;
+export const CLOSE_HOUR = 24;
+export const HOURS: number[] = Array.from(
+  { length: CLOSE_HOUR - OPEN_HOUR },
+  (_, i) => OPEN_HOUR + i,
+);
+
+/** 한 팀이 한 번에 잡을 수 있는 최대 길이. DB 의 max_duration 제약과 같은 값. */
+export const MAX_DURATION_HOURS = 4;
+
+/** 지금 이 순간을 KST 로 본 시각. */
+export function nowKST(): TZDate {
+  return TZDate.tz(TZ);
+}
+
+/** 임의의 시각을 KST 로 본다. */
+export function toKST(d: Date | string | number): TZDate {
+  return new TZDate(new Date(d), TZ);
+}
+
+/** 해당 시각이 속한 주의 월요일 00:00 (KST). */
+export function weekStart(d: Date | string | number): TZDate {
+  return startOfWeek(toKST(d), { weekStartsOn: 1 }) as TZDate;
+}
+
+/** weekStart 로부터 n 주 이동. */
+export function shiftWeek(start: Date, weeks: number): TZDate {
+  return addWeeks(toKST(start), weeks) as TZDate;
+}
+
+/** 주의 7일(월~일) 00:00 목록. */
+export function weekDays(start: Date): TZDate[] {
+  const s = weekStart(start);
+  return Array.from({ length: 7 }, (_, i) => addDays(s, i) as TZDate);
+}
+
+/** `?week=YYYY-MM-DD` 로 주고받는 키. 항상 월요일. */
+export function weekKey(d: Date): string {
+  return ymd(weekStart(d));
+}
+
+export function ymd(d: Date): string {
+  const k = toKST(d);
+  return [
+    k.getFullYear(),
+    String(k.getMonth() + 1).padStart(2, "0"),
+    String(k.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+/** "YYYY-MM-DD" 를 KST 00:00 으로 되돌린다. 잘못된 값이면 null. */
+export function parseWeekKey(s: string | undefined | null): Date | null {
+  if (!s || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  const [y, m, d] = s.split("-").map(Number);
+  const dt = new TZDate(y, m - 1, d, 0, 0, 0, 0, TZ);
+  return Number.isNaN(dt.getTime()) ? null : weekStart(dt);
+}
+
+const WEEKDAY_KO = ["월", "화", "수", "목", "금", "토", "일"];
+
+/** 월요일 기준 인덱스(0=월)로 요일 한글. */
+export function weekdayKo(d: Date): string {
+  const k = toKST(d);
+  return WEEKDAY_KO[(k.getDay() + 6) % 7];
+}
+
+export function formatHour(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+export function formatRangeKo(startsAt: Date, endsAt: Date): string {
+  const s = toKST(startsAt);
+  const e = toKST(endsAt);
+  const endHour = e.getHours() === 0 ? 24 : e.getHours();
+  return `${s.getMonth() + 1}/${s.getDate()}(${weekdayKo(s)}) ${formatHour(
+    s.getHours(),
+  )}–${formatHour(endHour)}`;
+}
+
+/** 주 라벨: "3월 4일 – 3월 10일" */
+export function formatWeekLabel(start: Date): string {
+  const s = weekStart(start);
+  const e = addDays(s, 6) as TZDate;
+  return `${s.getMonth() + 1}월 ${s.getDate()}일 – ${e.getMonth() + 1}월 ${e.getDate()}일`;
+}
+
+/**
+ * TZDate 의 toISOString() 은 "+09:00" 오프셋 형태를 낸다. 같은 시각이라 Postgres 도
+ * 정상 파싱하지만, 서버·DB 로 나가는 값은 UTC "Z" 형태로 정규화해 애매함을 없앤다.
+ */
+export function toUtcIso(d: Date): string {
+  return new Date(d.getTime()).toISOString();
+}
+
+/** "YYYY-MM-DD" + 시(0~24)를 KST 로 해석한 절대 시각의 ISO 문자열(UTC). */
+export function isoFor(dateStr: string, hour: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  return toUtcIso(new TZDate(y, m - 1, d + (hour >= 24 ? 1 : 0), hour % 24, 0, 0, 0, TZ));
+}

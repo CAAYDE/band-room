@@ -1,0 +1,33 @@
+name: keepalive
+
+# Supabase 무료 프로젝트는 7일간 요청이 없으면 자동 일시정지된다.
+# 3일마다 DB 를 실제로 건드리는 엔드포인트를 찔러 깨어 있게 한다.
+#
+# 주의 1) '/' 가 아니라 /api/health 를 찌른다. '/' 는 캐시가 대신 응답할 수 있어
+#         Supabase 까지 요청이 닿지 않는다.
+# 주의 2) GitHub Actions 의 schedule 크론은 저장소가 60일간 무활동이면 자동
+#         비활성화된다. GitHub 의 알림 메일을 무시하지 말고, 필요하면 아래
+#         workflow_dispatch 로 수동 실행해 되살린다.
+
+on:
+  schedule:
+    - cron: "17 3 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: DB 까지 도달하는지 확인
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APP_URL:-}" ]; then
+            echo "저장소 변수 APP_URL 이 없습니다. (Settings → Secrets and variables → Actions → Variables)"
+            exit 1
+          fi
+          body=$(curl -fsS --max-time 30 "${APP_URL%/}/api/health")
+          echo "$body"
+          # 200 만으로는 부족하다. DB 조회가 실제로 성공했는지 본문으로 확인한다.
+          echo "$body" | grep -q '"db":"reachable"'
