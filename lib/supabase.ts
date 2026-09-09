@@ -57,5 +57,6 @@ export type Reservation = {
 
 export type Settings = {
   max_reservations_per_week: number;
+  max_duration_hours: number;
   booking_opens_at: string | null;
 };

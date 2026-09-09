@@ -1,5 +1,5 @@
 import { createServerClient, type Reservation, type Room, type Settings } from "@/lib/supabase";
-import { toUtcIso, weekStart, ymd } from "@/lib/time";
+import { MAX_DURATION_HOURS, toUtcIso, weekStart, ymd } from "@/lib/time";
 import { addDays } from "date-fns";
 
 export type WeekData =
@@ -29,12 +29,36 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
   const start = weekStart(anchor);
   const end = addDays(start, 7);
 
-  const roomsRes = await supabase
-    .from("rooms")
-    .select("id, name, sort_order, is_active")
-    .eq("is_active", true)
-    .order("sort_order")
-    .order("name");
+  // 세 질의를 한 번에 보낸다.
+  //
+  // 예전에는 rooms 를 먼저 await 해서 roomId 를 얻은 뒤 예약을 읽었다. 그러면
+  // Supabase 왕복이 두 번이 되는데, 주간 예약은 방을 통틀어도 수십 건 수준이라
+  // 방 구분 없이 한 주를 통째로 받아 메모리에서 거르는 편이 더 빠르다.
+  const [roomsRes, resvRes, settingsRes] = await Promise.all([
+    supabase
+      .from("rooms")
+      .select("id, name, sort_order, is_active")
+      .eq("is_active", true)
+      .order("sort_order")
+      .order("name"),
+    supabase
+      .from("reservations_public")
+      .select("id, room_id, team_id, team_name, starts_at, ends_at, memo, created_at")
+      .gte("starts_at", toUtcIso(start))
+      .lt("starts_at", toUtcIso(end))
+      .order("starts_at"),
+    supabase
+      .from("settings")
+      .select("max_reservations_per_week, max_duration_hours, booking_opens_at")
+      .eq("id", 1)
+      .single(),
+  ]);
+
+  const settings: Settings = (settingsRes.data as Settings) ?? {
+    max_reservations_per_week: 2,
+    max_duration_hours: MAX_DURATION_HOURS,
+    booking_opens_at: null,
+  };
 
   if (roomsRes.error) {
     return {
@@ -42,34 +66,21 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       rooms: [],
       roomId: "",
       reservations: [],
-      settings: { max_reservations_per_week: 2, booking_opens_at: null },
+      settings,
       error: `합주실 목록을 불러오지 못했습니다: ${roomsRes.error.message}`,
     };
   }
 
   const rooms = (roomsRes.data ?? []) as Room[];
   const roomId = rooms.find((r) => r.id === requestedRoomId)?.id ?? rooms[0]?.id ?? "";
-
-  const [resvRes, settingsRes] = await Promise.all([
-    supabase
-      .from("reservations_public")
-      .select("id, room_id, team_id, team_name, starts_at, ends_at, memo, created_at")
-      .eq("room_id", roomId)
-      .gte("starts_at", toUtcIso(start))
-      .lt("starts_at", toUtcIso(end))
-      .order("starts_at"),
-    supabase.from("settings").select("max_reservations_per_week, booking_opens_at").eq("id", 1).single(),
-  ]);
+  const all = (resvRes.data ?? []) as Reservation[];
 
   return {
     configured: true,
     rooms,
     roomId,
-    reservations: (resvRes.data ?? []) as Reservation[],
-    settings: (settingsRes.data as Settings) ?? {
-      max_reservations_per_week: 2,
-      booking_opens_at: null,
-    },
+    reservations: all.filter((r) => r.room_id === roomId),
+    settings,
     error: resvRes.error?.message ?? null,
   };
 }

@@ -14,7 +14,8 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
   const data = await loadWeek(anchor, room);
 
   return (
-    <main className="mx-auto max-w-5xl px-4 py-5">
+    // 좁은 화면에서는 좌우 여백을 줄여야 시간표 7일이 다 들어간다.
+    <main className="mx-auto max-w-5xl px-2 py-5 sm:px-4">
       <header className="mb-4">
         <h1 className="text-xl font-bold">합주실 예약</h1>
       </header>
@@ -40,6 +41,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
               rooms={data.rooms}
               roomId={data.roomId}
               reservations={data.reservations}
+              maxDurationHours={data.settings.max_duration_hours}
             />
           )}
 

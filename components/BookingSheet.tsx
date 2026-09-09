@@ -28,12 +28,20 @@ export type SheetState =
 type Props = {
   state: SheetState;
   roomId: string;
+  /** settings.max_duration_hours. 종료 시각 선택지의 상한. */
+  maxDurationHours: number;
   onClose: () => void;
   onEdit: (reservation: Reservation) => void;
 };
 
 /** 모바일에서는 바텀시트, PC 에서는 가운데 모달. */
-export default function BookingSheet({ state, roomId, onClose, onEdit }: Props) {
+export default function BookingSheet({
+  state,
+  roomId,
+  maxDurationHours,
+  onClose,
+  onEdit,
+}: Props) {
   if (!state) return null;
   return (
     <div
@@ -57,7 +65,12 @@ export default function BookingSheet({ state, roomId, onClose, onEdit }: Props) 
               onEdit={onEdit}
             />
           ) : (
-            <BookingForm state={state} roomId={roomId} onClose={onClose} />
+            <BookingForm
+              state={state}
+              roomId={roomId}
+              maxDurationHours={maxDurationHours}
+              onClose={onClose}
+            />
           )}
         </div>
       </div>
@@ -107,10 +120,12 @@ function Message({ state }: { state: ActionState }) {
 function BookingForm({
   state,
   roomId,
+  maxDurationHours,
   onClose,
 }: {
   state: Exclude<SheetState, null> & { mode: "create" | "edit" };
   roomId: string;
+  maxDurationHours: number;
   onClose: () => void;
 }) {
   const isEdit = state.mode === "edit";
@@ -159,13 +174,14 @@ function BookingForm({
   /** 시작 시각 이후 처음 막혀 있는 시간까지만 종료 시각으로 고를 수 있다. */
   const endOptions = useMemo(() => {
     const blocked = new Set(state.occupied);
+    const limit = maxDurationHours > 0 ? maxDurationHours : MAX_DURATION_HOURS;
     const out: number[] = [];
-    for (let h = startHour + 1; h <= Math.min(startHour + MAX_DURATION_HOURS, CLOSE_HOUR); h++) {
+    for (let h = startHour + 1; h <= Math.min(startHour + limit, CLOSE_HOUR); h++) {
       out.push(h);
       if (blocked.has(h)) break;
     }
     return out;
-  }, [startHour, state.occupied]);
+  }, [startHour, state.occupied, maxDurationHours]);
 
   useEffect(() => {
     if (endOptions.length && !endOptions.includes(endHour)) setEndHour(endOptions[0]);

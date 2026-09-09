@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import BookingSheet, { type SheetState } from "@/components/BookingSheet";
 import type { Reservation, Room } from "@/lib/supabase";
@@ -23,6 +23,8 @@ type Props = {
   rooms: Room[];
   roomId: string;
   reservations: Reservation[];
+  /** settings.max_duration_hours. 종료 시각 선택지의 상한. */
+  maxDurationHours: number;
 };
 
 /** 예약 한 건이 차지하는 슬롯을 (날짜, 시작시, 길이) 로 편다. */
@@ -34,9 +36,12 @@ export default function Timetable({
   rooms,
   roomId,
   reservations,
+  maxDurationHours,
 }: Props) {
   const router = useRouter();
   const [sheet, setSheet] = useState<SheetState>(null);
+  // 주 이동은 서버 왕복이라 즉시 끝나지 않는다. isPending 으로 누른 즉시 반응을 준다.
+  const [isPending, startTransition] = useTransition();
 
   // 과거 판정용 시각. 서버 값으로 시작해 마운트 후 1분마다 갱신한다.
   const [now, setNow] = useState(() => new Date(serverNowIso).getTime());
@@ -76,15 +81,27 @@ export default function Timetable({
     return map;
   }, [blocks]);
 
+  const hrefForWeek = useCallback(
+    (delta: number) => {
+      const params = new URLSearchParams({ week: weekKey(shiftWeek(start, delta)) });
+      if (rooms.length > 1) params.set("room", roomId);
+      return `/?${params.toString()}`;
+    },
+    [start, rooms.length, roomId],
+  );
+
   const goWeek = useCallback(
     (delta: number) => {
-      const next = weekKey(shiftWeek(start, delta));
-      const params = new URLSearchParams({ week: next });
-      if (rooms.length > 1) params.set("room", roomId);
-      router.push(`/?${params.toString()}`);
+      startTransition(() => router.push(hrefForWeek(delta)));
     },
-    [start, router, rooms.length, roomId],
+    [router, hrefForWeek],
   );
+
+  // 앞뒤 주를 미리 받아둔다. 실제로 누를 때 서버 왕복이 이미 끝나 있는 경우가 많다.
+  useEffect(() => {
+    router.prefetch(hrefForWeek(-1));
+    router.prefetch(hrefForWeek(1));
+  }, [router, hrefForWeek]);
 
   const openCreate = (dayIndex: number, hour: number) =>
     setSheet({
@@ -112,24 +129,36 @@ export default function Timetable({
       <div className="mb-3 flex items-center justify-between gap-2">
         <button
           onClick={() => goWeek(-1)}
+          disabled={isPending}
           aria-label="이전 주"
-          className="flex h-11 w-11 items-center justify-center rounded-lg border border-neutral-300 text-lg dark:border-neutral-700"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-neutral-300 text-lg transition-colors active:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:active:bg-neutral-800"
         >
           ‹
         </button>
         <div className="text-center">
-          <div className="font-semibold">{formatWeekLabel(start)}</div>
+          <div className="flex items-center justify-center gap-1.5 font-semibold">
+            {formatWeekLabel(start)}
+            {/* 이동 중이라는 신호. 자리를 차지하지 않도록 폭을 고정한다. */}
+            <span
+              aria-hidden
+              className={`h-3 w-3 rounded-full border-2 border-neutral-300 border-t-neutral-600 transition-opacity dark:border-neutral-700 dark:border-t-neutral-300 ${
+                isPending ? "animate-spin opacity-100" : "opacity-0"
+              }`}
+            />
+          </div>
           <button
-            onClick={() => router.push("/")}
-            className="text-xs text-neutral-500 underline-offset-2 hover:underline"
+            onClick={() => startTransition(() => router.push("/"))}
+            disabled={isPending}
+            className="text-xs text-neutral-500 underline-offset-2 hover:underline disabled:opacity-40"
           >
             이번 주로
           </button>
         </div>
         <button
           onClick={() => goWeek(1)}
+          disabled={isPending}
           aria-label="다음 주"
-          className="flex h-11 w-11 items-center justify-center rounded-lg border border-neutral-300 text-lg dark:border-neutral-700"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-neutral-300 text-lg transition-colors active:bg-neutral-100 disabled:opacity-40 dark:border-neutral-700 dark:active:bg-neutral-800"
         >
           ›
         </button>
@@ -153,13 +182,22 @@ export default function Timetable({
         </div>
       ) : null}
 
-      {/* 가로 스크롤은 이 컨테이너 안에서만 일어난다. 페이지 전체는 가로로 스크롤되지 않는다. */}
-      <div className="overflow-x-auto overscroll-x-contain rounded-xl border border-neutral-200 dark:border-neutral-800">
+      {/*
+        모바일에서는 7일이 화면 안에 다 들어가야 한다 (가로 스크롤 없음).
+        그래서 좁은 화면에서는 시간축을 2rem 으로 줄이고 날짜 칸을 minmax(0,1fr) 로
+        유동시킨다. 360px 기준 (360 − 16 여백 − 2 테두리 − 32 시간축) ÷ 7 ≈ 44px 로
+        터치 타겟을 지키면서 한 주가 다 보인다.
+        sm 이상에서만 예전처럼 최소 6rem 을 보장하고 넘치면 컨테이너 안에서 스크롤한다.
+      */}
+      <div
+        className={`overflow-x-auto overscroll-x-contain rounded-xl border border-neutral-200 transition-opacity dark:border-neutral-800 ${
+          isPending ? "opacity-50" : ""
+        }`}
+      >
         <div
-          className="grid min-w-max"
+          className="grid min-w-0 grid-cols-[2rem_repeat(7,minmax(0,1fr))] sm:min-w-max sm:grid-cols-[3.25rem_repeat(7,minmax(6rem,1fr))]"
           style={{
             // 행 높이 46px − m-px 여백 2px = 버튼 44px. 터치 타겟 최소치를 버튼 자체가 만족해야 한다.
-            gridTemplateColumns: "3.25rem repeat(7, minmax(6rem, 1fr))",
             gridTemplateRows: `2.25rem repeat(${HOURS.length}, 2.875rem)`,
           }}
         >
@@ -171,30 +209,42 @@ export default function Timetable({
             return (
               <div
                 key={dayKeys[i]}
-                className={`flex flex-col items-center justify-center border-b border-neutral-200 text-xs dark:border-neutral-800 ${
+                className={`flex flex-col items-center justify-center border-b border-neutral-200 text-[10px] leading-tight sm:text-xs dark:border-neutral-800 ${
                   isToday ? "bg-neutral-900 text-white dark:bg-white dark:text-neutral-900" : "bg-neutral-50 dark:bg-neutral-900"
                 }`}
               >
                 <span className="font-medium">{weekdayKo(d)}</span>
+                {/* 좁은 화면에서는 "9/12" 가 안 들어가므로 일(日)만 남긴다. */}
                 <span className={isToday ? "" : "text-neutral-500"}>
-                  {d.getMonth() + 1}/{d.getDate()}
+                  <span className="sm:hidden">{d.getDate()}</span>
+                  <span className="hidden sm:inline">
+                    {d.getMonth() + 1}/{d.getDate()}
+                  </span>
                 </span>
               </div>
             );
           })}
 
-          {/* 시간 축 — 가로 스크롤에도 고정 */}
+          {/* 시간 축 — 가로 스크롤에도 고정. 좁은 화면에서는 "9", 넓으면 "09:00". */}
           {HOURS.map((h, row) => (
             <div
               key={`t-${h}`}
-              className="sticky left-0 z-20 flex items-start justify-end border-r border-neutral-200 bg-neutral-50 pr-1.5 pt-0.5 text-[11px] tabular-nums text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900"
+              className="sticky left-0 z-20 flex items-start justify-end border-r border-neutral-200 bg-neutral-50 pr-1 pt-0.5 text-[10px] tabular-nums text-neutral-500 sm:pr-1.5 sm:text-[11px] dark:border-neutral-800 dark:bg-neutral-900"
               style={{ gridColumn: 1, gridRow: row + 2 }}
             >
-              {formatHour(h)}
+              <span className="sm:hidden">{h}</span>
+              <span className="hidden sm:inline">{formatHour(h)}</span>
             </div>
           ))}
 
-          {/* 빈 슬롯 */}
+          {/*
+            빈 슬롯.
+            예전에는 배경도 테두리도 없어서 "예약 가능"이 화면상 그냥 여백이었다.
+            지난 시간에만 회색이 깔려 있어 오히려 못 쓰는 칸이 더 잘 보였다.
+            이제 가능한 칸에 옅은 배경과 테두리를 줘서 누를 수 있는 칸으로 읽히게 하고,
+            지난 시간은 사선 줄무늬로 확실히 구분한다. 모바일에는 hover 가 없으므로
+            평상시 상태 자체가 신호를 담고 있어야 한다.
+          */}
           {days.map((d, dayIndex) =>
             HOURS.map((h, row) => {
               if (occupied.get(dayIndex)?.has(h)) return null;
@@ -209,10 +259,10 @@ export default function Timetable({
                   disabled={past}
                   onClick={() => openCreate(dayIndex, h)}
                   aria-label={`${dayKeys[dayIndex]} ${formatHour(h)} 예약하기`}
-                  className={`m-px rounded transition-colors ${
+                  className={`m-px rounded-[3px] transition-colors ${
                     past
-                      ? "cursor-default bg-neutral-100 dark:bg-neutral-800/50"
-                      : "hover:bg-neutral-100 active:bg-neutral-200 dark:hover:bg-neutral-800"
+                      ? "cursor-default bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(0_0_0/0.05)_3px,rgb(0_0_0/0.05)_6px)] dark:bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(255_255_255/0.05)_3px,rgb(255_255_255/0.05)_6px)]"
+                      : "border border-dashed border-neutral-300 bg-neutral-50 hover:border-solid hover:border-indigo-400 hover:bg-indigo-50 active:bg-indigo-100 dark:border-neutral-700 dark:bg-neutral-900/60 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/50"
                   }`}
                   style={{ gridColumn: dayIndex + 2, gridRow: row + 2 }}
                 />
@@ -229,16 +279,20 @@ export default function Timetable({
               <button
                 key={b.reservation.id}
                 onClick={() => setSheet({ mode: "detail", reservation: b.reservation })}
-                className={`m-px overflow-hidden rounded px-1.5 py-1 text-left text-[11px] leading-tight ${
+                // 왼쪽 색 바로 빈 칸과의 대비를 만든다. 좁은 모바일 칸에서도 한눈에 구분된다.
+                className={`m-px overflow-hidden rounded-[3px] border-l-[3px] px-1 py-0.5 text-left text-[10px] leading-tight sm:px-1.5 sm:py-1 sm:text-[11px] ${
                   past
-                    ? "bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500"
-                    : "bg-indigo-100 text-indigo-900 hover:bg-indigo-200 dark:bg-indigo-950 dark:text-indigo-100 dark:hover:bg-indigo-900"
+                    ? "border-l-neutral-400 bg-neutral-200 text-neutral-500 dark:border-l-neutral-600 dark:bg-neutral-800 dark:text-neutral-500"
+                    : "border-l-indigo-500 bg-indigo-100 text-indigo-900 hover:bg-indigo-200 dark:border-l-indigo-400 dark:bg-indigo-950 dark:text-indigo-100 dark:hover:bg-indigo-900"
                 }`}
                 style={{ gridColumn: b.dayIndex + 2, gridRow: `${row + 2} / span ${b.span}` }}
               >
                 <span className="block truncate font-semibold">{b.reservation.team_name}</span>
+                {/* 모바일 칸은 44px 남짓이라 메모까지 넣으면 팀 이름이 읽히지 않는다. */}
                 {b.reservation.memo ? (
-                  <span className="block truncate opacity-70">{b.reservation.memo}</span>
+                  <span className="hidden truncate opacity-70 sm:block">
+                    {b.reservation.memo}
+                  </span>
                 ) : null}
               </button>
             );
@@ -253,6 +307,7 @@ export default function Timetable({
       <BookingSheet
         state={sheet}
         roomId={roomId}
+        maxDurationHours={maxDurationHours}
         onClose={() => setSheet(null)}
         onEdit={openEdit}
       />

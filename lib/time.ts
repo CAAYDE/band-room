@@ -18,7 +18,12 @@ export const HOURS: number[] = Array.from(
   (_, i) => OPEN_HOUR + i,
 );
 
-/** 한 팀이 한 번에 잡을 수 있는 최대 길이. DB 의 max_duration 제약과 같은 값. */
+/**
+ * 한 번에 잡을 수 있는 최대 길이의 기본값.
+ *
+ * 실제 운영값은 settings.max_duration_hours 에 있고 RPC 가 그 값을 강제한다.
+ * 이 상수는 settings 를 읽지 못했을 때의 폴백으로만 쓴다. (004 마이그레이션 참고)
+ */
 export const MAX_DURATION_HOURS = 4;
 
 /** 지금 이 순간을 KST 로 본 시각. */

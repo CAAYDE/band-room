@@ -17,7 +17,9 @@ export type RpcResult =
     };
 
 const CONSTRAINT_MESSAGES: Record<string, string> = {
-  max_duration: `한 번에 최대 ${4}시간까지만 예약할 수 있습니다.`,
+  // 운영값 초과는 RPC 가 DURATION_LIMIT 으로 먼저 잡는다. 이 제약에 걸렸다면
+  // RPC 를 우회한 경우이므로 DB 천장(12시간)을 넘겼다는 뜻이다.
+  max_duration_ceiling: "예약 길이가 너무 깁니다.",
   valid_range: "종료 시간이 시작 시간보다 빠릅니다.",
   slot_aligned: "예약은 정시 단위로만 가능합니다.",
   within_open_hours: "운영 시간(09:00–24:00) 안에서만 예약할 수 있습니다.",
@@ -39,6 +41,8 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
       return `PIN을 여러 번 틀렸습니다. ${minutesFrom(result.retry_after)}분 후 다시 시도해주세요.`;
     case "WEEK_LIMIT":
       return `이번 주 예약 가능 횟수(${result.limit ?? 2}회)를 모두 사용했습니다.`;
+    case "DURATION_LIMIT":
+      return `한 번에 최대 ${result.limit ?? 4}시간까지만 예약할 수 있습니다.`;
     case "NOT_OPEN_YET":
       return `아직 예약 오픈 전입니다. ${minutesFrom(result.retry_after)}분 후 열립니다.`;
     case "ALREADY_STARTED":
