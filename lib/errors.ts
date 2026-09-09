@@ -60,6 +60,8 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
       return "팀 이름을 20자 이내로 입력해주세요.";
     case "MEMO_TOO_LONG":
       return "메모는 100자 이내로 입력해주세요.";
+    case "INVALID_COLOR":
+      return "선택할 수 없는 색입니다.";
     case "NOT_FOUND":
       return "예약을 찾을 수 없습니다. 이미 취소되었을 수 있습니다.";
     case "TEAM_NOT_FOUND":

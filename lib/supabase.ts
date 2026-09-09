@@ -53,10 +53,13 @@ export type Reservation = {
   ends_at: string;
   memo: string | null;
   created_at: string;
+  /** 팀이 고른 팔레트 키. lib/colors.ts 참고. */
+  team_color: string;
 };
 
 export type Settings = {
-  max_reservations_per_week: number;
+  /** null 이면 주간 예약 횟수 무제한. */
+  max_reservations_per_week: number | null;
   max_duration_hours: number;
   booking_opens_at: string | null;
 };

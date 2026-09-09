@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createServerClient } from "@/lib/supabase";
 import { messageFor, needsRefresh, type RpcResult } from "@/lib/errors";
+import { TEAM_COLORS } from "@/lib/colors";
 import { isoFor } from "@/lib/time";
 
 export type ActionState = {
@@ -19,6 +20,15 @@ function str(fd: FormData, key: string): string {
 
 function hour(fd: FormData, key: string): number {
   return Number.parseInt(str(fd, key), 10);
+}
+
+/**
+ * 색은 팔레트 키만 통과시킨다.
+ * RPC 도 같은 검사를 하지만, 잘못된 값을 굳이 DB 까지 보낼 이유가 없다.
+ */
+function color(fd: FormData): string | null {
+  const v = str(fd, "color");
+  return (TEAM_COLORS as readonly string[]).includes(v) ? v : null;
 }
 
 /**
@@ -84,6 +94,7 @@ export async function createReservationAction(
     p_starts_at: isoFor(date, startHour),
     p_ends_at: isoFor(date, endHour),
     p_memo: str(formData, "memo") || null,
+    p_color: color(formData),
   });
 }
 
@@ -104,6 +115,7 @@ export async function updateReservationAction(
     p_starts_at: isoFor(date, startHour),
     p_ends_at: isoFor(date, endHour),
     p_memo: str(formData, "memo") || null,
+    p_color: color(formData),
   });
 }
 

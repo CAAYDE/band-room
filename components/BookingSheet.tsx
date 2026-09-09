@@ -15,6 +15,14 @@ import {
   toKST,
   weekdayKo,
 } from "@/lib/time";
+import {
+  COLOR_LABELS,
+  DEFAULT_COLOR,
+  TEAM_COLORS,
+  normalizeColor,
+  swatchClass,
+  type TeamColor,
+} from "@/lib/colors";
 import type { Reservation } from "@/lib/supabase";
 
 const TEAM_NAME_KEY = "band-room:team-name";
@@ -146,6 +154,9 @@ function BookingForm({
   // 사용자가 쓰던 메모와 PIN 이 날아가면 안 되므로 전부 제어 컴포넌트로 둔다.
   const [memo, setMemo] = useState(isEdit ? (state.reservation.memo ?? "") : "");
   const [pin, setPin] = useState("");
+  const [color, setColor] = useState<TeamColor>(
+    isEdit ? normalizeColor(state.reservation.team_color) : DEFAULT_COLOR,
+  );
   const nameLoaded = useRef(false);
 
   // 팀 이름만 기억한다. PIN 은 절대 저장하지 않는다.
@@ -284,6 +295,36 @@ function BookingForm({
           placeholder="예: 정기공연 연습"
         />
       </Field>
+
+      {/* 색은 팀 전체에 적용된다. PIN 이 맞아야 반영되므로 남의 색은 못 바꾼다. */}
+      <fieldset>
+        <legend className="mb-1 block text-sm font-medium text-neutral-600 dark:text-neutral-400">
+          팀 색깔
+        </legend>
+        <input type="hidden" name="color" value={color} />
+        <div className="flex flex-wrap gap-2">
+          {TEAM_COLORS.map((c) => {
+            const selected = c === color;
+            return (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setColor(c)}
+                aria-label={COLOR_LABELS[c]}
+                aria-pressed={selected}
+                className={`h-11 w-11 rounded-lg transition-transform ${swatchClass(c)} ${
+                  selected
+                    ? "scale-105 ring-2 ring-neutral-900 ring-offset-2 dark:ring-white dark:ring-offset-neutral-900"
+                    : "opacity-70 hover:opacity-100"
+                }`}
+              />
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-xs text-neutral-500">
+          이 팀의 모든 예약에 적용됩니다.
+        </p>
+      </fieldset>
 
       <Message state={result} />
 

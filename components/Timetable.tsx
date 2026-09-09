@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import BookingSheet, { type SheetState } from "@/components/BookingSheet";
+import { blockClass } from "@/lib/colors";
 import type { Reservation, Room } from "@/lib/supabase";
 import {
   HOURS,
@@ -279,11 +280,11 @@ export default function Timetable({
               <button
                 key={b.reservation.id}
                 onClick={() => setSheet({ mode: "detail", reservation: b.reservation })}
-                // 왼쪽 색 바로 빈 칸과의 대비를 만든다. 좁은 모바일 칸에서도 한눈에 구분된다.
-                className={`m-px overflow-hidden rounded-[3px] border-l-[3px] px-1 py-0.5 text-left text-[10px] leading-tight sm:px-1.5 sm:py-1 sm:text-[11px] ${
+                // 팀이 고른 색으로 칠한다. 빈 칸이 점선이라 면 색만으로도 충분히 구분된다.
+                className={`m-px overflow-hidden rounded-[3px] px-1 py-0.5 text-left text-[10px] leading-tight sm:px-1.5 sm:py-1 sm:text-[11px] ${
                   past
-                    ? "border-l-neutral-400 bg-neutral-200 text-neutral-500 dark:border-l-neutral-600 dark:bg-neutral-800 dark:text-neutral-500"
-                    : "border-l-indigo-500 bg-indigo-100 text-indigo-900 hover:bg-indigo-200 dark:border-l-indigo-400 dark:bg-indigo-950 dark:text-indigo-100 dark:hover:bg-indigo-900"
+                    ? "bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500"
+                    : blockClass(b.reservation.team_color)
                 }`}
                 style={{ gridColumn: b.dayIndex + 2, gridRow: `${row + 2} / span ${b.span}` }}
               >

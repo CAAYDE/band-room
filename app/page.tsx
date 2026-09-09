@@ -45,9 +45,12 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
             />
           )}
 
-          <p className="mt-6 text-center text-xs text-neutral-500">
-            한 팀당 주 {data.settings.max_reservations_per_week}회까지 예약할 수 있습니다.
-          </p>
+          {/* 주간 상한이 null 이면 무제한이므로 안내할 것이 없다. */}
+          {data.settings.max_reservations_per_week !== null ? (
+            <p className="mt-6 text-center text-xs text-neutral-500">
+              한 팀당 주 {data.settings.max_reservations_per_week}회까지 예약할 수 있습니다.
+            </p>
+          ) : null}
 
           <RealtimeRefresher />
         </>

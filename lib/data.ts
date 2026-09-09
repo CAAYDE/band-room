@@ -43,7 +43,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       .order("name"),
     supabase
       .from("reservations_public")
-      .select("id, room_id, team_id, team_name, starts_at, ends_at, memo, created_at")
+      .select("id, room_id, team_id, team_name, starts_at, ends_at, memo, created_at, team_color")
       .gte("starts_at", toUtcIso(start))
       .lt("starts_at", toUtcIso(end))
       .order("starts_at"),
@@ -55,7 +55,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
   ]);
 
   const settings: Settings = (settingsRes.data as Settings) ?? {
-    max_reservations_per_week: 2,
+    max_reservations_per_week: null,
     max_duration_hours: MAX_DURATION_HOURS,
     booking_opens_at: null,
   };
