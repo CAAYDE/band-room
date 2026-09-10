@@ -20,13 +20,20 @@ jobs:
     steps:
       - name: DB 까지 도달하는지 확인
         env:
-          APP_URL: ${{ vars.APP_URL }}
+          # 저장소 변수 APP_URL 이 있으면 그것을, 없으면 현재 배포 주소를 쓴다.
+          #
+          # 예전에는 변수가 없으면 즉시 실패했는데, 변수 하나를 깜빡했다는 이유로
+          # keepalive 가 죽으면 Supabase 가 일시정지되어 앱 자체가 멈춘다.
+          # 배포 주소는 공개 URL 이라 저장소에 적어도 숨길 것이 없다.
+          # 도메인이 바뀌면 저장소 변수를 설정하면 되고, 그 값이 우선한다.
+          APP_URL: ${{ vars.APP_URL || 'https://band-room-six.vercel.app' }}
         run: |
           set -euo pipefail
           if [ -z "${APP_URL:-}" ]; then
-            echo "저장소 변수 APP_URL 이 없습니다. (Settings → Secrets and variables → Actions → Variables)"
+            echo "APP_URL 이 비어 있습니다. 저장소 변수를 지웠다면 값을 넣거나 변수를 삭제하세요."
             exit 1
           fi
+          echo "ping → ${APP_URL%/}/api/health"
           body=$(curl -fsS --max-time 30 "${APP_URL%/}/api/health")
           echo "$body"
           # 200 만으로는 부족하다. DB 조회가 실제로 성공했는지 본문으로 확인한다.
