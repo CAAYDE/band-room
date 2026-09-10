@@ -12,6 +12,7 @@ import {
   MAX_DURATION_HOURS,
   formatHour,
   formatRangeKo,
+  isoFor,
   toKST,
   weekdayKo,
 } from "@/lib/time";
@@ -38,8 +39,17 @@ type Props = {
   roomId: string;
   /** settings.max_duration_hours. 종료 시각 선택지의 상한. */
   maxDurationHours: number;
+  /**
+   * 낙관적 반영 중에는 시트를 감추기만 한다. 언마운트하면 입력값과
+   * useActionState 가 날아가서, 실패했을 때 쓰던 내용을 되살릴 수 없다.
+   */
+  hidden: boolean;
   onClose: () => void;
   onEdit: (reservation: Reservation) => void;
+  /** 제출 직후 시간표를 먼저 바꾼다. */
+  onOptimistic: (draft: Reservation | null, removeId: string | null) => void;
+  /** 서버가 거절했다. 되돌린다. */
+  onOptimisticFail: (draftId: string | null, removeId: string | null) => void;
 };
 
 /** 모바일에서는 바텀시트, PC 에서는 가운데 모달. */
@@ -47,13 +57,18 @@ export default function BookingSheet({
   state,
   roomId,
   maxDurationHours,
+  hidden,
   onClose,
   onEdit,
+  onOptimistic,
+  onOptimisticFail,
 }: Props) {
   if (!state) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center"
+      className={`fixed inset-0 z-50 flex items-end justify-center sm:items-center ${
+        hidden ? "hidden" : ""
+      }`}
       role="dialog"
       aria-modal="true"
     >
@@ -70,6 +85,8 @@ export default function BookingSheet({
             <DetailPanel
               reservation={state.reservation}
               onClose={onClose}
+              onOptimistic={onOptimistic}
+              onOptimisticFail={onOptimisticFail}
               onEdit={onEdit}
             />
           ) : (
@@ -78,6 +95,8 @@ export default function BookingSheet({
               roomId={roomId}
               maxDurationHours={maxDurationHours}
               onClose={onClose}
+              onOptimistic={onOptimistic}
+              onOptimisticFail={onOptimisticFail}
             />
           )}
         </div>
@@ -130,15 +149,21 @@ function BookingForm({
   roomId,
   maxDurationHours,
   onClose,
+  onOptimistic,
+  onOptimisticFail,
 }: {
   state: Exclude<SheetState, null> & { mode: "create" | "edit" };
   roomId: string;
   maxDurationHours: number;
   onClose: () => void;
+  onOptimistic: (draft: Reservation | null, removeId: string | null) => void;
+  onOptimisticFail: (draftId: string | null, removeId: string | null) => void;
 }) {
   const isEdit = state.mode === "edit";
   const action = isEdit ? updateReservationAction : createReservationAction;
   const [result, formAction, pending] = useActionState<ActionState, FormData>(action, null);
+  // 되돌릴 때 무엇을 되돌릴지 기억해둔다.
+  const inFlight = useRef<{ draftId: string; removeId: string | null } | null>(null);
 
   // 브라우저 로컬 시각이 아니라 KST 로 읽는다.
   const initialStart = isEdit
@@ -171,15 +196,27 @@ function BookingForm({
   }, [isEdit]);
 
   useEffect(() => {
-    if (result?.ok) {
+    if (!result) return;
+
+    if (result.ok) {
       try {
         if (teamName.trim()) localStorage.setItem(TEAM_NAME_KEY, teamName.trim());
       } catch {
         /* 무시 */
       }
+      inFlight.current = null;
       onClose();
+      return;
     }
-  }, [result, onClose, teamName]);
+
+    // 거절당했다. 미리 그려둔 블록을 걷어내고 시트를 다시 띄운다.
+    // 입력값은 제어 컴포넌트라 그대로 남아 있다.
+    const f = inFlight.current;
+    if (f) {
+      inFlight.current = null;
+      onOptimisticFail(f.draftId, f.removeId);
+    }
+  }, [result, onClose, onOptimisticFail, teamName]);
 
   /** 시작 시각 이후 처음 막혀 있는 시간까지만 종료 시각으로 고를 수 있다. */
   const endOptions = useMemo(() => {
@@ -206,8 +243,34 @@ function BookingForm({
 
   const date = state.date;
 
+  /**
+   * 제출 직전에 "이렇게 될 것"을 만들어 시간표에 먼저 얹는다.
+   * 서버가 매길 진짜 id 는 아직 없으므로 임시 id 를 붙이고,
+   * 서버 데이터가 도착하면 room/시각/팀이름으로 짝을 맞춰 걷어낸다.
+   */
+  const buildDraft = (fd: FormData): Reservation => ({
+    id: `draft-${Date.now()}`,
+    room_id: roomId,
+    team_id: "",
+    team_name: String(fd.get("teamName") ?? "").trim(),
+    starts_at: isoFor(date, Number(fd.get("startHour"))),
+    ends_at: isoFor(date, Number(fd.get("endHour"))),
+    memo: String(fd.get("memo") ?? "").trim() || null,
+    created_at: new Date().toISOString(),
+    team_color: String(fd.get("color") ?? DEFAULT_COLOR),
+  });
+
+  const handleSubmit = (fd: FormData) => {
+    const draft = buildDraft(fd);
+    // 수정이면 원래 블록을 감추고 새 위치에 그린다.
+    const removeId = isEdit ? state.reservation.id : null;
+    inFlight.current = { draftId: draft.id, removeId };
+    onOptimistic(draft, removeId);
+    formAction(fd);
+  };
+
   return (
-    <form action={formAction} className="space-y-4">
+    <form action={handleSubmit} className="space-y-4">
       <Header
         title={isEdit ? "예약 수정" : "예약하기"}
         sub={`${date.slice(5).replace("-", "/")}(${weekdayKo(new Date(`${date}T00:00:00+09:00`))})`}
@@ -338,20 +401,41 @@ function DetailPanel({
   reservation,
   onClose,
   onEdit,
+  onOptimistic,
+  onOptimisticFail,
 }: {
   reservation: Reservation;
   onClose: () => void;
   onEdit: (reservation: Reservation) => void;
+  onOptimistic: (draft: Reservation | null, removeId: string | null) => void;
+  onOptimisticFail: (draftId: string | null, removeId: string | null) => void;
 }) {
   const [result, formAction, pending] = useActionState<ActionState, FormData>(
     cancelReservationAction,
     null,
   );
   const [confirming, setConfirming] = useState(false);
+  const inFlight = useRef(false);
 
   useEffect(() => {
-    if (result?.ok) onClose();
-  }, [result, onClose]);
+    if (!result) return;
+    if (result.ok) {
+      inFlight.current = false;
+      onClose();
+      return;
+    }
+    if (inFlight.current) {
+      inFlight.current = false;
+      // 취소가 거절됐다. 감춰둔 블록을 되살리고 시트를 다시 띄운다.
+      onOptimisticFail(null, reservation.id);
+    }
+  }, [result, onClose, onOptimisticFail, reservation.id]);
+
+  const handleCancel = (fd: FormData) => {
+    inFlight.current = true;
+    onOptimistic(null, reservation.id);
+    formAction(fd);
+  };
 
   const starts = new Date(reservation.starts_at);
   const started = starts.getTime() <= Date.now();
@@ -387,7 +471,7 @@ function DetailPanel({
           </button>
         </div>
       ) : (
-        <form action={formAction} className="space-y-3">
+        <form action={handleCancel} className="space-y-3">
           <input type="hidden" name="reservationId" value={reservation.id} />
           {/*
             PIN 대신 확인 문구를 둔다. 누구 예약을 언제 지우는지 눈으로 확인하고

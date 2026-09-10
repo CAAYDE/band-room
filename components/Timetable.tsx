@@ -44,6 +44,71 @@ export default function Timetable({
   // 주 이동은 서버 왕복이라 즉시 끝나지 않는다. isPending 으로 누른 즉시 반응을 준다.
   const [isPending, startTransition] = useTransition();
 
+  /**
+   * 낙관적 반영.
+   *
+   * 제출하면 서버 응답을 기다리지 않고 시간표를 먼저 바꾼다. 시트는 감추기만 하고
+   * 언마운트하지 않는다 (BookingSheet 의 입력값과 useActionState 를 살려둬야
+   * 실패했을 때 쓰던 내용 그대로 다시 보여줄 수 있다).
+   *
+   * draft  : 아직 서버에 없는 예약. 서버 데이터에 같은 것이 나타나면 걷어낸다.
+   * hiding : 취소/이동으로 사라질 예약의 id.
+   */
+  const [drafts, setDrafts] = useState<Reservation[]>([]);
+  const [hiding, setHiding] = useState<string[]>([]);
+  const [sheetHidden, setSheetHidden] = useState(false);
+
+  /**
+   * 서버 데이터가 도착하면 이미 반영된 낙관적 항목을 정리한다.
+   *
+   * 시각은 문자열이 아니라 값으로 비교해야 한다. 우리가 만든 draft 는
+   * toISOString() 이라 "...T04:00:00.000Z" 인데 Supabase 는 "...T04:00:00+00:00"
+   * 을 돌려준다. 같은 순간인데 문자열은 다르다. 문자열로 비교하면 짝을 못 찾아
+   * 서버 블록과 낙관적 블록이 같은 칸에 겹쳐 남는다.
+   */
+  useEffect(() => {
+    const at = (iso: string) => new Date(iso).getTime();
+    setDrafts((prev) =>
+      prev.filter(
+        (d) =>
+          !reservations.some(
+            (r) =>
+              r.room_id === d.room_id &&
+              at(r.starts_at) === at(d.starts_at) &&
+              r.team_name === d.team_name,
+          ),
+      ),
+    );
+    setHiding((prev) => prev.filter((id) => reservations.some((r) => r.id === id)));
+  }, [reservations]);
+
+  /** 화면에 그릴 예약 = 서버 데이터 − 사라질 것 + 아직 저장 중인 것. */
+  const visible = useMemo<Reservation[]>(() => {
+    const gone = new Set(hiding);
+    return [...reservations.filter((r) => !gone.has(r.id)), ...drafts];
+  }, [reservations, hiding, drafts]);
+
+  const draftIds = useMemo(() => new Set(drafts.map((d) => d.id)), [drafts]);
+
+  const closeSheet = useCallback(() => {
+    setSheet(null);
+    setSheetHidden(false);
+  }, []);
+
+  /** 제출 직후. 시간표를 먼저 바꾸고 시트를 감춘다. */
+  const onOptimistic = useCallback((draft: Reservation | null, removeId: string | null) => {
+    if (draft) setDrafts((p) => [...p, draft]);
+    if (removeId) setHiding((p) => [...p, removeId]);
+    setSheetHidden(true);
+  }, []);
+
+  /** 서버가 거절했다. 낙관적 변경을 되돌리고 시트를 다시 보여준다. */
+  const onOptimisticFail = useCallback((draftId: string | null, removeId: string | null) => {
+    if (draftId) setDrafts((p) => p.filter((d) => d.id !== draftId));
+    if (removeId) setHiding((p) => p.filter((id) => id !== removeId));
+    setSheetHidden(false);
+  }, []);
+
   // 과거 판정용 시각. 서버 값으로 시작해 마운트 후 1분마다 갱신한다.
   const [now, setNow] = useState(() => new Date(serverNowIso).getTime());
   useEffect(() => {
@@ -58,7 +123,7 @@ export default function Timetable({
 
   const blocks = useMemo<Block[]>(() => {
     const out: Block[] = [];
-    for (const r of reservations) {
+    for (const r of visible) {
       const s = toKST(r.starts_at);
       const e = toKST(r.ends_at);
       const key = ymd(s);
@@ -69,7 +134,7 @@ export default function Timetable({
       out.push({ reservation: r, dayIndex, startHour, span: Math.max(1, endHour - startHour) });
     }
     return out;
-  }, [reservations, dayKeys]);
+  }, [visible, dayKeys]);
 
   /** 날짜별로 이미 찬 시간. 빈 슬롯 렌더링과 종료 시각 선택지에 함께 쓴다. */
   const occupied = useMemo(() => {
@@ -276,16 +341,19 @@ export default function Timetable({
             const row = HOURS.indexOf(b.startHour);
             if (row < 0) return null;
             const past = new Date(b.reservation.ends_at).getTime() <= now;
+            // 아직 서버에 저장되지 않은 낙관적 블록. 눌러도 열 상세가 없다.
+            const saving = draftIds.has(b.reservation.id);
             return (
               <button
                 key={b.reservation.id}
+                disabled={saving}
                 onClick={() => setSheet({ mode: "detail", reservation: b.reservation })}
                 // 팀이 고른 색으로 칠한다. 빈 칸이 점선이라 면 색만으로도 충분히 구분된다.
                 className={`m-px overflow-hidden rounded-[3px] px-1 py-0.5 text-left text-[10px] leading-tight sm:px-1.5 sm:py-1 sm:text-[11px] ${
                   past
                     ? "bg-neutral-200 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500"
                     : blockClass(b.reservation.team_color)
-                }`}
+                } ${saving ? "animate-pulse opacity-60" : ""}`}
                 style={{ gridColumn: b.dayIndex + 2, gridRow: `${row + 2} / span ${b.span}` }}
               >
                 <span className="block truncate font-semibold">{b.reservation.team_name}</span>
@@ -309,8 +377,11 @@ export default function Timetable({
         state={sheet}
         roomId={roomId}
         maxDurationHours={maxDurationHours}
-        onClose={() => setSheet(null)}
+        hidden={sheetHidden}
+        onClose={closeSheet}
         onEdit={openEdit}
+        onOptimistic={onOptimistic}
+        onOptimisticFail={onOptimisticFail}
       />
     </>
   );

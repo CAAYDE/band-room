@@ -12,6 +12,8 @@ import { isConfigured } from "@/lib/data";
  */
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+// 라우트 핸들러는 레이아웃을 거치지 않으므로 리전을 따로 지정한다. (app/layout.tsx 참고)
+export const preferredRegion = ["icn1"];
 
 export async function GET() {
   if (!isConfigured()) {

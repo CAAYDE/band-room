@@ -14,6 +14,8 @@ import {
 } from "@/lib/time";
 
 export const dynamic = "force-dynamic";
+// 라우트 핸들러는 레이아웃을 거치지 않으므로 리전을 따로 지정한다. (app/layout.tsx 참고)
+export const preferredRegion = ["icn1"];
 
 /**
  * KST 고정 계산의 회귀 테스트. 개발 환경에서만 열린다.
