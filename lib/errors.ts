@@ -33,12 +33,12 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
   switch (result.code) {
     case "OVERLAP":
       return "방금 다른 팀이 이 시간을 예약했어요. 시간표를 새로 불러왔습니다.";
+    // INVALID_PIN / LOCKED / INVALID_PIN_FORMAT 은 006 이후 서버가 내지 않는다.
+    // 배포 직후 예전 탭에서 넘어온 요청이 있을 수 있어 문구만 남겨둔다.
     case "INVALID_PIN":
-      return typeof result.remaining === "number"
-        ? `PIN이 일치하지 않습니다. (${result.remaining}회 더 틀리면 잠깁니다)`
-        : "PIN이 일치하지 않습니다.";
     case "LOCKED":
-      return `PIN을 여러 번 틀렸습니다. ${minutesFrom(result.retry_after)}분 후 다시 시도해주세요.`;
+    case "INVALID_PIN_FORMAT":
+      return "화면이 오래되었습니다. 새로고침 후 다시 시도해주세요.";
     case "WEEK_LIMIT":
       return `이번 주 예약 가능 횟수(${result.limit ?? 2}회)를 모두 사용했습니다.`;
     case "DURATION_LIMIT":
@@ -54,8 +54,6 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
         (result.constraint && CONSTRAINT_MESSAGES[result.constraint]) ??
         "예약할 수 없는 시간입니다."
       );
-    case "INVALID_PIN_FORMAT":
-      return "PIN은 숫자 4자리입니다.";
     case "INVALID_TEAM_NAME":
       return "팀 이름을 20자 이내로 입력해주세요.";
     case "MEMO_TOO_LONG":

@@ -151,15 +151,14 @@ function BookingForm({
   const [endHour, setEndHour] = useState(initialEnd || Math.min(initialStart + 2, CLOSE_HOUR));
   const [teamName, setTeamName] = useState(isEdit ? state.reservation.team_name : "");
   // React 19 는 form action 이 끝나면 비제어 입력을 리셋한다. 겹침으로 실패했을 때
-  // 사용자가 쓰던 메모와 PIN 이 날아가면 안 되므로 전부 제어 컴포넌트로 둔다.
+  // 사용자가 쓰던 메모가 날아가면 안 되므로 전부 제어 컴포넌트로 둔다.
   const [memo, setMemo] = useState(isEdit ? (state.reservation.memo ?? "") : "");
-  const [pin, setPin] = useState("");
   const [color, setColor] = useState<TeamColor>(
     isEdit ? normalizeColor(state.reservation.team_color) : DEFAULT_COLOR,
   );
   const nameLoaded = useRef(false);
 
-  // 팀 이름만 기억한다. PIN 은 절대 저장하지 않는다.
+  // 다음 예약 때 다시 치지 않도록 팀 이름을 기억한다.
   useEffect(() => {
     if (isEdit || nameLoaded.current) return;
     nameLoaded.current = true;
@@ -264,24 +263,9 @@ function BookingForm({
         </Field>
       </div>
 
-      <Field label="PIN 4자리">
-        <input
-          name="pin"
-          type="password"
-          inputMode="numeric"
-          pattern="[0-9]{4}"
-          maxLength={4}
-          required
-          autoComplete="off"
-          value={pin}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-          className={inputClass}
-          placeholder="••••"
-        />
-      </Field>
       {!isEdit ? (
-        <p className="-mt-2 text-xs text-neutral-500">
-          처음 쓰는 팀 이름이면 이 PIN으로 팀이 만들어집니다. 팀원끼리 공유하세요.
+        <p className="-mt-1 text-xs text-neutral-500">
+          처음 쓰는 팀 이름이면 새 팀으로 만들어집니다.
         </p>
       ) : null}
 
@@ -296,7 +280,7 @@ function BookingForm({
         />
       </Field>
 
-      {/* 색은 팀 전체에 적용된다. PIN 이 맞아야 반영되므로 남의 색은 못 바꾼다. */}
+      {/* 색은 팀 전체에 적용된다. 같은 이름으로 예약하는 사람은 모두 같은 색을 쓴다. */}
       <fieldset>
         <legend className="mb-1 block text-sm font-medium text-neutral-600 dark:text-neutral-400">
           팀 색깔
@@ -364,8 +348,6 @@ function DetailPanel({
     null,
   );
   const [confirming, setConfirming] = useState(false);
-  // 생성 폼과 같은 이유로 제어 컴포넌트. PIN 을 틀렸을 때 입력이 사라지지 않는다.
-  const [pin, setPin] = useState("");
 
   useEffect(() => {
     if (result?.ok) onClose();
@@ -407,22 +389,16 @@ function DetailPanel({
       ) : (
         <form action={formAction} className="space-y-3">
           <input type="hidden" name="reservationId" value={reservation.id} />
-          <Field label="PIN 4자리">
-            <input
-              name="pin"
-              type="password"
-              inputMode="numeric"
-              pattern="[0-9]{4}"
-              maxLength={4}
-              required
-              autoFocus
-              autoComplete="off"
-              value={pin}
-              onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
-              className={inputClass}
-              placeholder="••••"
-            />
-          </Field>
+          {/*
+            PIN 대신 확인 문구를 둔다. 누구 예약을 언제 지우는지 눈으로 확인하고
+            누르게 하는 것이 목적이라, 팀 이름과 시간을 문장 안에 그대로 박아둔다.
+          */}
+          <p className="rounded-lg bg-red-50 px-3 py-2.5 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">
+            <strong>{reservation.team_name}</strong>의{" "}
+            {formatRangeKo(starts, new Date(reservation.ends_at))} 예약을 취소합니다.
+            <br />
+            맞습니까?
+          </p>
           <Message state={result} />
           <div className="flex gap-2">
             <button

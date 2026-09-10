@@ -1,6 +1,8 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { GATE_COOKIE, isValidGateCookie } from "@/lib/gate";
 import { createServerClient } from "@/lib/supabase";
 import { messageFor, needsRefresh, type RpcResult } from "@/lib/errors";
 import { TEAM_COLORS } from "@/lib/colors";
@@ -35,7 +37,21 @@ function color(fd: FormData): string | null {
  * RPC 는 업무 오류도 200 + {"ok": false} 로 돌려준다.
  * 트랜스포트 오류(네트워크/권한)만 error 로 온다.
  */
+/**
+ * 미들웨어는 페이지 이동만 막는다. 서버 액션은 POST 라 그 경로를 타지 않으므로
+ * 여기서 쿠키를 한 번 더 확인한다. 이게 없으면 게이트를 통과하지 않은 사람도
+ * 액션 엔드포인트를 직접 불러 예약을 만들 수 있다.
+ */
+async function passedGate(): Promise<boolean> {
+  const store = await cookies();
+  return isValidGateCookie(store.get(GATE_COOKIE)?.value);
+}
+
 async function callRpc(fn: string, args: Record<string, unknown>): Promise<ActionState> {
+  if (!(await passedGate())) {
+    return { ok: false, message: "세션이 만료되었습니다. 새로고침 후 다시 시도해주세요." };
+  }
+
   let data: RpcResult | null = null;
   try {
     const supabase = createServerClient();
@@ -89,7 +105,6 @@ export async function createReservationAction(
 
   return callRpc("create_reservation", {
     p_team_name: str(formData, "teamName"),
-    p_pin: str(formData, "pin"),
     p_room_id: str(formData, "roomId") || null,
     p_starts_at: isoFor(date, startHour),
     p_ends_at: isoFor(date, endHour),
@@ -111,7 +126,6 @@ export async function updateReservationAction(
 
   return callRpc("update_reservation", {
     p_reservation_id: str(formData, "reservationId"),
-    p_pin: str(formData, "pin"),
     p_starts_at: isoFor(date, startHour),
     p_ends_at: isoFor(date, endHour),
     p_memo: str(formData, "memo") || null,
@@ -125,6 +139,5 @@ export async function cancelReservationAction(
 ): Promise<ActionState> {
   return callRpc("cancel_reservation", {
     p_reservation_id: str(formData, "reservationId"),
-    p_pin: str(formData, "pin"),
   });
 }

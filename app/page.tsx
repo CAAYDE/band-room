@@ -1,6 +1,7 @@
 import Timetable from "@/components/Timetable";
 import RealtimeRefresher from "@/components/RealtimeRefresher";
 import { loadWeek } from "@/lib/data";
+import { isGateEnabled } from "@/lib/gate";
 import { nowKST, parseWeekKey, toUtcIso, weekStart } from "@/lib/time";
 
 // 예약 화면은 항상 최신이어야 한다. 정적 캐시에 올리지 않는다.
@@ -19,6 +20,18 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
       <header className="mb-4">
         <h1 className="text-xl font-bold">합주실 예약</h1>
       </header>
+
+      {/*
+        게이트가 꺼져 있으면 앱은 멀쩡히 돌지만 아무나 들어올 수 있다.
+        환경변수를 깜빡했다고 앱을 멈추는 대신, 눈에 띄게 알린다.
+      */}
+      {!isGateEnabled() ? (
+        <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+          <strong>사이트 비밀번호가 설정되지 않았습니다.</strong> 지금은 주소를 아는 누구나
+          들어올 수 있습니다. Vercel → Settings → Environment Variables 에{" "}
+          <code>SITE_PASSWORD</code> 를 추가하세요.
+        </p>
+      ) : null}
 
       {!data.configured ? (
         <SetupNotice />
