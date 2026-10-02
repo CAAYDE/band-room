@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import BookingSheet, { type SheetState } from "@/components/BookingSheet";
 import { blockClass } from "@/lib/colors";
@@ -52,10 +52,16 @@ export default function Timetable({
    * 실패했을 때 쓰던 내용 그대로 다시 보여줄 수 있다).
    *
    * draft  : 아직 서버에 없는 예약. 서버 데이터에 같은 것이 나타나면 걷어낸다.
-   * hiding : 취소/이동으로 사라질 예약의 id.
+   * hiding : 취소/이동으로 사라질 예약. 수정이면 그 자리를 대신하는 draft 의 id 를 함께 든다.
    */
   const [drafts, setDrafts] = useState<Reservation[]>([]);
-  const [hiding, setHiding] = useState<string[]>([]);
+  const [hiding, setHiding] = useState<{ id: string; draftId: string | null }[]>([]);
+  // 서버 데이터가 도착한 시점의 최신 drafts 를 읽기 위한 참조.
+  // 효과의 의존성에 drafts 를 넣으면 draft 를 얹자마자 정리가 돌아버린다.
+  const draftsRef = useRef<Reservation[]>([]);
+  useEffect(() => {
+    draftsRef.current = drafts;
+  }, [drafts]);
   const [sheetHidden, setSheetHidden] = useState(false);
 
   /**
@@ -68,23 +74,34 @@ export default function Timetable({
    */
   useEffect(() => {
     const at = (iso: string) => new Date(iso).getTime();
-    setDrafts((prev) =>
-      prev.filter(
-        (d) =>
-          !reservations.some(
+    const matched = new Set(
+      draftsRef.current
+        .filter((d) =>
+          reservations.some(
             (r) =>
               r.room_id === d.room_id &&
               at(r.starts_at) === at(d.starts_at) &&
               r.team_name === d.team_name,
           ),
+        )
+        .map((d) => d.id),
+    );
+    setDrafts((prev) => prev.filter((d) => !matched.has(d.id)));
+    // 취소는 id 가 사라지면 정리한다. 수정은 id 가 그대로 남은 채 시각만 바뀌므로
+    // id 로는 정리할 수 없다 — 대신 draft 가 서버 데이터와 짝지어졌을 때 함께 푼다.
+    // (예전에는 id 가 남아 있다는 이유로 숨김이 풀리지 않아, 수정한 예약이
+    //  새로고침하기 전까지 시간표에서 사라져 있었다.)
+    setHiding((prev) =>
+      prev.filter(
+        (h) =>
+          reservations.some((r) => r.id === h.id) && !(h.draftId && matched.has(h.draftId)),
       ),
     );
-    setHiding((prev) => prev.filter((id) => reservations.some((r) => r.id === id)));
   }, [reservations]);
 
   /** 화면에 그릴 예약 = 서버 데이터 − 사라질 것 + 아직 저장 중인 것. */
   const visible = useMemo<Reservation[]>(() => {
-    const gone = new Set(hiding);
+    const gone = new Set(hiding.map((h) => h.id));
     return [...reservations.filter((r) => !gone.has(r.id)), ...drafts];
   }, [reservations, hiding, drafts]);
 
@@ -98,14 +115,14 @@ export default function Timetable({
   /** 제출 직후. 시간표를 먼저 바꾸고 시트를 감춘다. */
   const onOptimistic = useCallback((draft: Reservation | null, removeId: string | null) => {
     if (draft) setDrafts((p) => [...p, draft]);
-    if (removeId) setHiding((p) => [...p, removeId]);
+    if (removeId) setHiding((p) => [...p, { id: removeId, draftId: draft?.id ?? null }]);
     setSheetHidden(true);
   }, []);
 
   /** 서버가 거절했다. 낙관적 변경을 되돌리고 시트를 다시 보여준다. */
   const onOptimisticFail = useCallback((draftId: string | null, removeId: string | null) => {
     if (draftId) setDrafts((p) => p.filter((d) => d.id !== draftId));
-    if (removeId) setHiding((p) => p.filter((id) => id !== removeId));
+    if (removeId) setHiding((p) => p.filter((h) => h.id !== removeId));
     setSheetHidden(false);
   }, []);
 
