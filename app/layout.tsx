@@ -16,6 +16,8 @@ export const preferredRegion = ["icn1"];
 export const metadata: Metadata = {
   title: "합주실 예약",
   description: "동아리 합주실 주간 예약 시간표",
+  // 내부용 사이트이므로 검색 결과에 노출하지 않는다. (app/robots.ts 와 함께 쓴다)
+  robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {

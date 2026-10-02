@@ -26,8 +26,10 @@ export async function GET() {
       .from("reservations")
       .select("id", { count: "exact", head: true });
 
+    // 내부 오류 문구는 공개 엔드포인트로 내보내지 않고 서버 로그에만 남긴다.
     if (error) {
-      return NextResponse.json({ ok: false, db: "error", detail: error.message }, { status: 503 });
+      console.error("[health]", error);
+      return NextResponse.json({ ok: false, db: "error" }, { status: 503 });
     }
 
     return NextResponse.json(
@@ -35,9 +37,7 @@ export async function GET() {
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {
-    return NextResponse.json(
-      { ok: false, db: "error", detail: e instanceof Error ? e.message : "unknown" },
-      { status: 503 },
-    );
+    console.error("[health]", e);
+    return NextResponse.json({ ok: false, db: "error" }, { status: 503 });
   }
 }

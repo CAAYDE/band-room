@@ -30,7 +30,8 @@ export const config = {
      *   api/health keepalive 가 찌르는 곳
      *   _next/*    빌드 산출물
      *   favicon    탭 아이콘
+     *   robots.txt 크롤러가 로그인 화면으로 리다이렉트되지 않고 색인 금지 규칙을 읽게 한다
      */
-    "/((?!login|api/health|_next/static|_next/image|favicon.ico).*)",
+    "/((?!login|api/health|_next/static|_next/image|favicon.ico|robots.txt).*)",
   ],
 };
