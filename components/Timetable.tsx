@@ -7,7 +7,9 @@ import { blockClass } from "@/lib/colors";
 import type { Reservation, Room } from "@/lib/supabase";
 import {
   HOURS,
+  bookingOpensAt,
   formatHour,
+  formatOpenKo,
   formatWeekLabel,
   shiftWeek,
   toKST,
@@ -207,6 +209,16 @@ export default function Timetable({
 
   const todayKey = ymd(new Date(now));
 
+  // 아직 열리지 않은 기간의 날짜. 서버가 최종 판정하지만, 눌러 보고서야 거절당하지
+  // 않도록 칸을 미리 막고 언제 열리는지 알려준다.
+  const closedDay = useMemo(
+    () => dayKeys.map((k) => now < bookingOpensAt(k).getTime()),
+    [dayKeys, now],
+  );
+  const firstClosed = closedDay.indexOf(true);
+  const opensNote =
+    firstClosed >= 0 ? formatOpenKo(bookingOpensAt(dayKeys[firstClosed])) : null;
+
   return (
     <>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -246,6 +258,13 @@ export default function Timetable({
           ›
         </button>
       </div>
+
+      {opensNote ? (
+        <p className="mb-3 rounded-lg bg-neutral-100 px-3 py-2 text-center text-sm text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+          {firstClosed === 0 ? "이 주는" : `${dayKeys[firstClosed].slice(5).replace("-", "/")}부터는`}{" "}
+          <strong>{opensNote}</strong>에 예약이 열립니다.
+        </p>
+      ) : null}
 
       {rooms.length > 1 ? (
         <div className="mb-3 flex gap-1.5 overflow-x-auto pb-1">
@@ -336,14 +355,17 @@ export default function Timetable({
                 new Date(
                   `${dayKeys[dayIndex]}T${String(h).padStart(2, "0")}:00:00+09:00`,
                 ).getTime() <= now;
+              const closed = closedDay[dayIndex];
               return (
                 <button
                   key={`s-${dayIndex}-${h}`}
-                  disabled={past}
+                  disabled={past || closed}
                   onClick={() => openCreate(dayIndex, h)}
                   aria-label={`${dayKeys[dayIndex]} ${formatHour(h)} 예약하기`}
                   className={`m-px rounded-[3px] transition-colors ${
-                    past
+                    closed
+                      ? "cursor-not-allowed bg-neutral-100/60 dark:bg-neutral-900/40"
+                      : past
                       ? "cursor-default bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(0_0_0/0.05)_3px,rgb(0_0_0/0.05)_6px)] dark:bg-[repeating-linear-gradient(135deg,transparent,transparent_3px,rgb(255_255_255/0.05)_3px,rgb(255_255_255/0.05)_6px)]"
                       : "border border-dashed border-neutral-300 bg-neutral-50 hover:border-solid hover:border-indigo-400 hover:bg-indigo-50 active:bg-indigo-100 dark:border-neutral-700 dark:bg-neutral-900/60 dark:hover:border-indigo-500 dark:hover:bg-indigo-950/50"
                   }`}

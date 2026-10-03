@@ -63,15 +63,17 @@ Supabase SQL Editor에서 순서대로 실행한다.
 | 2 | `supabase/migrations/002_rls.sql` | RLS, `reservations_public` 뷰, Realtime |
 | 3 | `supabase/migrations/003_functions.sql` | RPC 3종 + 권한 |
 
+### 예약 기간과 자동 오픈 (007)
+
+매달 **1~15일**, **16일~말일**을 한 기간으로 받는다. 각 기간은 시작일 **전날 17:00(KST)** 에
+자동으로 열리고, 아직 열리지 않은 기간의 날짜는 예약할 수도 옮길 수도 없다.
+(예: 10/1~10/15 → 9/30 17:00, 10/16~10/31 → 10/15 17:00) 운영자가 따로 켤 필요가 없다.
+오픈 시각을 바꾸려면 `booking_open_at()`(SQL)과 `bookingOpensAt()`(`lib/time.ts`)을 함께 고친다.
+팀당 예약 횟수 제한은 없다. `settings.booking_opens_at` 은 더 이상 쓰지 않는다.
+
 운영 중 조정이 필요한 값은 `settings` 한 행에 있다.
 
 ```sql
--- 팀당 주간 예약 상한 (기본 2)
-update settings set max_reservations_per_week = 3 where id = 1;
-
--- 오픈 시각 제어 (null 이면 상시 오픈)
-update settings set booking_opens_at = '2026-09-15 16:00+09' where id = 1;
-
 -- 합주실 추가 — 스키마 변경 없이 방이 늘어난다
 insert into rooms (name, sort_order) values ('제2합주실', 1);
 ```

@@ -115,3 +115,25 @@ export function isoFor(dateStr: string, hour: number): string {
   const [y, m, d] = dateStr.split("-").map(Number);
   return toUtcIso(new TZDate(y, m - 1, d + (hour >= 24 ? 1 : 0), hour % 24, 0, 0, 0, TZ));
 }
+
+/**
+ * 예약 기간 오픈 시각. 매달 1~15일, 16일~말일을 한 기간으로 묶고
+ * 각 기간은 시작일 전날 17:00(KST)에 열린다.
+ *
+ * supabase/migrations/007_biweekly_windows.sql 의 booking_open_at() 과 같은 규칙이다.
+ * 한쪽을 고치면 다른 쪽도 고친다. (서버가 최종 판정하고, 이 함수는 화면 안내용이다)
+ *
+ * dateStr 은 "YYYY-MM-DD" (KST 날짜).
+ */
+export function bookingOpensAt(dateStr: string): TZDate {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const periodStartDay = d <= 15 ? 1 : 16;
+  // day 0 은 전월 말일로 정규화된다. (1일의 전날)
+  return new TZDate(y, m - 1, periodStartDay - 1, 17, 0, 0, 0, TZ);
+}
+
+/** "10/15(목) 17:00" */
+export function formatOpenKo(d: Date | string | number): string {
+  const k = toKST(d);
+  return `${k.getMonth() + 1}/${k.getDate()}(${weekdayKo(k)}) ${formatHour(k.getHours())}`;
+}

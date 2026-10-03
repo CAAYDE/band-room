@@ -1,3 +1,5 @@
+import { formatOpenKo } from "@/lib/time";
+
 /**
  * RPC 반환값 → 한국어 안내 문구.
  *
@@ -11,6 +13,8 @@ export type RpcResult =
       ok: false;
       code: string;
       retry_after?: number;
+      /** NOT_OPEN_YET: 해당 기간이 열리는 시각(ISO). */
+      opens_at?: string;
       remaining?: number;
       limit?: number;
       constraint?: string;
@@ -44,7 +48,9 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
     case "DURATION_LIMIT":
       return `한 번에 최대 ${result.limit ?? 4}시간까지만 예약할 수 있습니다.`;
     case "NOT_OPEN_YET":
-      return `아직 예약 오픈 전입니다. ${minutesFrom(result.retry_after)}분 후 열립니다.`;
+      return result.opens_at
+        ? `아직 예약 오픈 전입니다. ${formatOpenKo(result.opens_at)}에 열립니다.`
+        : `아직 예약 오픈 전입니다. ${minutesFrom(result.retry_after)}분 후 열립니다.`;
     case "ALREADY_STARTED":
       return "이미 시작된 예약은 변경할 수 없습니다.";
     case "ALREADY_CANCELED":
