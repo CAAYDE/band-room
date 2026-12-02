@@ -1,5 +1,5 @@
 import Timetable from "@/components/Timetable";
-import RealtimeRefresher from "@/components/RealtimeRefresher";
+import LiveRefresher from "@/components/LiveRefresher";
 import { loadWeek } from "@/lib/data";
 import { isGateEnabled } from "@/lib/gate";
 import { nowKST, parseWeekKey, toUtcIso, weekStart } from "@/lib/time";
@@ -65,7 +65,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
             </p>
           ) : null}
 
-          <RealtimeRefresher />
+          <LiveRefresher />
         </>
       )}
     </main>
@@ -86,11 +86,11 @@ function SetupNotice() {
         </li>
       </ol>
       <pre className="mt-2 overflow-x-auto rounded-lg bg-white p-3 text-xs dark:bg-neutral-900">
-        {`NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGci...`}
+        {`SUPABASE_URL=https://xxxx.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...`}
       </pre>
       <p className="mt-2 text-neutral-700 dark:text-neutral-300">
-        service role 키는 필요하지 않습니다. 모든 쓰기는 RPC 를 통해서만 이뤄집니다.
+        키는 서버에서만 쓰이고 브라우저로 내려가지 않습니다. 자세한 내용은 README 를 참고하세요.
       </p>
     </div>
   );

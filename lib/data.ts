@@ -1,4 +1,10 @@
-import { createServerClient, type Reservation, type Room, type Settings } from "@/lib/supabase";
+import {
+  createServerClient,
+  isConfigured,
+  type Reservation,
+  type Room,
+  type Settings,
+} from "@/lib/supabase";
 import { MAX_DURATION_HOURS, toUtcIso, weekStart, ymd } from "@/lib/time";
 import { addDays } from "date-fns";
 
@@ -16,9 +22,7 @@ export type WeekData =
 const RESERVATION_COLUMNS =
   "id, room_id, team_id, team_name, starts_at, ends_at, memo, created_at";
 
-export function isConfigured(): boolean {
-  return Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
-}
+export { isConfigured };
 
 /**
  * 해당 주(월~일, KST)의 예약만 읽는다.
@@ -74,16 +78,21 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
     booking_opens_at: null,
   };
 
+  // DB 오류 원문은 화면에 내보내지 않는다. 테이블·컬럼 이름 같은 내부 구조가 드러난다.
+  // 원인은 서버 로그(Vercel 함수 로그)에서 본다.
   if (roomsRes.error) {
+    console.error("[loadWeek] rooms", roomsRes.error);
     return {
       configured: true,
       rooms: [],
       roomId: "",
       reservations: [],
       settings,
-      error: `합주실 목록을 불러오지 못했습니다: ${roomsRes.error.message}`,
+      error: "합주실 목록을 불러오지 못했습니다. 잠시 후 새로고침해주세요.",
     };
   }
+
+  if (resvRes.error) console.error("[loadWeek] reservations", resvRes.error);
 
   const rooms = (roomsRes.data ?? []) as Room[];
   const roomId = rooms.find((r) => r.id === requestedRoomId)?.id ?? rooms[0]?.id ?? "";
@@ -97,7 +106,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
     roomId,
     reservations: all.filter((r) => r.room_id === roomId),
     settings,
-    error: resvRes.error?.message ?? null,
+    error: resvRes.error ? "예약 목록을 불러오지 못했습니다. 잠시 후 새로고침해주세요." : null,
   };
 }
 

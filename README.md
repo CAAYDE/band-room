@@ -43,15 +43,29 @@ cp .env.local.example .env.local   # 값을 채운다
 npm run dev
 ```
 
-`.env.local`에 필요한 값은 두 개뿐이다.
+`.env.local`(로컬)과 Vercel 환경변수(운영)에 필요한 값:
 
 ```
-NEXT_PUBLIC_SUPABASE_URL=
-NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_URL=https://xxxx.supabase.co
+SUPABASE_SECRET_KEY=sb_secret_...     # Supabase → Project Settings → API Keys → Secret keys
+SITE_PASSWORD=...                     # 부원 공용 비밀번호. 길고 예측하기 어렵게.
 ```
 
-> **service role 키는 두지 않는다.** 모든 쓰기가 anon 키 + `security definer` RPC로만
-> 이뤄지므로 필요한 경로가 없다. 두지 않는 것이 가장 확실한 유출 방지다.
+> **Supabase 는 서버에서만 부른다.** 브라우저에는 Supabase 주소도 키도 내려가지 않는다
+> (`lib/supabase.ts` 는 `server-only` 라 클라이언트 컴포넌트가 import 하면 빌드가 실패한다).
+> 그래서 `NEXT_PUBLIC_` 이름을 쓰지 않는다. 이 접두어가 붙은 값은 클라이언트 코드가
+> 읽는 순간 번들에 그대로 박힌다.
+>
+> 예전 이름(`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`)도 서버에서
+> 읽기는 하지만 호환용이다. secret 키로 옮긴 뒤 009 를 실행하면 anon 키로는 DB 에 아무것도 할 수 없다.
+
+### 보안 조치 적용 순서 (008 / 009)
+
+1. `008_security_hardening.sql` 실행 — 지금 운영을 깨지 않는다. 언제 실행해도 된다.
+2. Vercel 에 `SUPABASE_URL`, `SUPABASE_SECRET_KEY` 추가 → 재배포 → 사이트 동작 확인
+3. `009_close_anon.sql` 실행 — anon 키의 모든 권한 회수
+4. Supabase → API Keys 에서 **legacy anon / service_role 키 비활성화** (예전 번들로 퍼진 키를 무효화)
+5. Vercel 에서 `NEXT_PUBLIC_SUPABASE_*` 환경변수 삭제
 
 ## DB 설정
 
@@ -60,7 +74,7 @@ Supabase SQL Editor에서 순서대로 실행한다.
 | 순서 | 파일 | 내용 |
 |---|---|---|
 | 1 | `supabase/migrations/001_schema.sql` | 확장·테이블·제약·인덱스 |
-| 2 | `supabase/migrations/002_rls.sql` | RLS, `reservations_public` 뷰, Realtime |
+| 2 | `supabase/migrations/002_rls.sql` | RLS, `reservations_public` 뷰, Realtime (009 에서 해제) |
 | 3 | `supabase/migrations/003_functions.sql` | RPC 3종 + 권한 |
 
 ### 예약 기간과 자동 오픈 (007)
@@ -95,12 +109,13 @@ TZ=UTC npm run dev                  # 그리고 /api/tzcheck 를 연다 (KST 계
 ## 배포
 
 1. GitHub 저장소 → Vercel 임포트
-2. 환경변수 2개 등록
+2. 환경변수 등록 (위 "설치" 참고)
 3. 저장소 변수 `APP_URL`에 배포된 주소를 넣는다
    (Settings → Secrets and variables → Actions → **Variables**)
 
-`.github/workflows/keepalive.yml`이 3일마다 `/api/health`를 찌른다.
-Supabase 무료 프로젝트는 7일 무요청이면 일시정지되는데, `/`를 찌르면 캐시가 대신 응답해
+`.github/workflows/keepalive.yml`이 하루 두 번 `/api/health`를 찌른다.
+Supabase 무료 프로젝트는 최근 7일간 DB 활동이 적으면 일시정지된다(문서 기준 "보통 하루 몇 번의 요청").
+3일에 한 번으로는 부족해서 실제로 여러 번 멈췄다. `/`를 찌르면 캐시가 대신 응답해
 DB까지 요청이 닿지 않으므로 **DB를 실제로 조회하는 엔드포인트**를 대상으로 삼았고
 워크플로가 응답 본문의 `"db":"reachable"`까지 확인한다.
 
@@ -126,10 +141,10 @@ app/
 components/
   Timetable.tsx         그리드, 슬롯/블록 배치, 주·방 이동
   BookingSheet.tsx      바텀시트(모바일) / 모달(PC) — 생성·상세·수정·취소
-  RealtimeRefresher.tsx Realtime 구독 + 60초 폴링 폴백
+  LiveRefresher.tsx     서버에서 시간표 다시 받기 (평소 30초, 예약 오픈 직후 5초)
 lib/
   time.ts               Asia/Seoul 고정 날짜 계산 (여기 밖에서 Date 로컬 메서드 금지)
-  supabase.ts           anon 클라이언트 + 타입
+  supabase.ts           서버 전용 Supabase 클라이언트 + 타입
   data.ts               주간 조회
   errors.ts             RPC code → 한국어 문구
 supabase/

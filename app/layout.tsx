@@ -1,5 +1,6 @@
 import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 
 import "./globals.css";
 
@@ -28,7 +29,13 @@ export const viewport: Viewport = {
   themeColor: "#ffffff",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+/**
+ * 모든 페이지를 요청 시점에 렌더링한다. CSP nonce 가 요청마다 새로 발급되므로
+ * (middleware.ts) 미리 만들어 둔 정적 HTML 에는 맞는 nonce 가 없어 스크립트가 막힌다.
+ * headers() 를 한 번 읽으면 Next 가 이 레이아웃 아래를 전부 동적으로 처리한다.
+ */
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  await headers();
   return (
     <html lang="ko">
       <body className="antialiased">

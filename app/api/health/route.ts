@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { createServerClient } from "@/lib/supabase";
-import { isConfigured } from "@/lib/data";
+import { createServerClient, isConfigured } from "@/lib/supabase";
 
 /**
  * keepalive 대상.
@@ -22,7 +21,7 @@ export async function GET() {
 
   try {
     const supabase = createServerClient();
-    const { count, error } = await supabase
+    const { error } = await supabase
       .from("reservations")
       .select("id", { count: "exact", head: true });
 
@@ -33,7 +32,8 @@ export async function GET() {
     }
 
     return NextResponse.json(
-      { ok: true, db: "reachable", reservations: count ?? 0, at: new Date().toISOString() },
+      // 예약 건수 같은 내부 정보는 내보내지 않는다. 이 엔드포인트는 로그인 없이 열려 있다.
+      { ok: true, db: "reachable" },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (e) {

@@ -27,6 +27,8 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   valid_range: "종료 시간이 시작 시간보다 빠릅니다.",
   slot_aligned: "예약은 정시 단위로만 가능합니다.",
   within_open_hours: "운영 시간(09:00–24:00) 안에서만 예약할 수 있습니다.",
+  // 008 의 reservations_not_in_past 트리거
+  not_in_past: "이미 지난 시간은 예약할 수 없습니다.",
 };
 
 function minutesFrom(seconds: number | undefined): number {

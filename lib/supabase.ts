@@ -1,37 +1,46 @@
+import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * 클라이언트는 anon 키만 쓴다. service role 키는 이 저장소 어디에도 없다.
- * 모든 쓰기는 security definer RPC 를 통해서만 이뤄지므로 필요가 없고,
- * 두지 않는 것이 가장 확실한 유출 방지다.
+ * Supabase 는 서버에서만 부른다. 브라우저에는 URL 도 키도 내려보내지 않는다.
+ *
+ * 예전에는 Realtime 구독 때문에 anon 키가 브라우저 번들에 들어 있었고, 개발자 도구만
+ * 열면 키를 꺼내 사이트 비밀번호를 거치지 않고 DB RPC 를 직접 부를 수 있었다.
+ * 지금은 이 파일이 "server-only" 라 클라이언트 컴포넌트가 import 하면 빌드가 실패한다.
+ *
+ * 키 선택 순서
+ *   1. SUPABASE_SECRET_KEY  — 서버 전용 키. 설정되면 009 로 anon 권한을 전부 닫을 수 있다.
+ *   2. SUPABASE_ANON_KEY    — 서버 전용 이름의 anon 키
+ *   3. NEXT_PUBLIC_SUPABASE_ANON_KEY — 예전 이름. 이 이름이라도 클라이언트 코드가 읽지 않는 한
+ *      번들에 들어가지 않는다. 환경변수 이름을 바꾸기 전까지의 호환용이다.
  */
-function env(name: string): string {
-  const v = process.env[name];
-  if (!v) throw new Error(`환경변수 ${name} 가 설정되지 않았습니다. .env.local 을 확인하세요.`);
-  return v;
+function supabaseUrl(): string {
+  return process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || "";
 }
 
-export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-export const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+function supabaseKey(): string {
+  return (
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    ""
+  );
+}
 
-/** 서버 컴포넌트 / 서버 액션용. 세션을 들고 다니지 않는다. */
+export function isConfigured(): boolean {
+  return Boolean(supabaseUrl() && supabaseKey());
+}
+
+/** 서버 컴포넌트 / 서버 액션 / 라우트 핸들러용. 세션을 들고 다니지 않는다. */
 export function createServerClient(): SupabaseClient {
-  return createClient(env("NEXT_PUBLIC_SUPABASE_URL"), env("NEXT_PUBLIC_SUPABASE_ANON_KEY"), {
+  const url = supabaseUrl();
+  const key = supabaseKey();
+  if (!url || !key) {
+    throw new Error("Supabase 환경변수가 설정되지 않았습니다. README 의 환경변수 항목을 확인하세요.");
+  }
+  return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-}
-
-let browserClient: SupabaseClient | null = null;
-
-/** 브라우저용 싱글턴. Realtime 구독에만 쓴다. */
-export function getBrowserClient(): SupabaseClient {
-  if (!browserClient) {
-    browserClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-      auth: { persistSession: false, autoRefreshToken: false },
-      realtime: { params: { eventsPerSecond: 5 } },
-    });
-  }
-  return browserClient;
 }
 
 // ---------------------------------------------------------------------------
