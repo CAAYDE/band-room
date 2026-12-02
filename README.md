@@ -8,6 +8,7 @@
 - 전 구간 `Asia/Seoul` 고정
 
 구현 지시서는 [`docs/spec.md`](docs/spec.md)에 있다.
+그 뒤로 무엇을 왜 바꿨는지는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)에 정리되어 있다.
 
 ---
 
@@ -150,4 +151,7 @@ lib/
 supabase/
   migrations/           001 → 002 → 003
   tests/                체크리스트 + 일회용 컨테이너 러너
+docs/
+  spec.md               최초 구현 지시서 (rev.2)
+  CHANGELOG.md          개발 기록 — 무엇을 왜 바꿨는지
 ```
