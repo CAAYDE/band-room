@@ -1,0 +1,108 @@
+# 보안 정리
+
+이 앱이 무엇을 지키고 무엇은 일부러 지키지 않는지, 변경할 때 무엇을 확인하는지 적는다.
+변경할 때마다 아래 **변경 체크리스트**를 돌리고, 결과를 맨 아래 **점검 기록**에 추가한다 (최신이 위).
+
+---
+
+## 1. 위협 모델
+
+**지키는 것**
+- 예약 데이터의 무결성: 겹침, 지난 시간, 운영 시간 밖, 너무 긴 예약은 DB가 거절한다.
+- 외부인 차단: 공용 비밀번호를 모르는 사람은 화면도, 서버 액션도 쓸 수 없다.
+- Supabase 키: 브라우저에 절대 나가지 않는다.
+
+**일부러 지키지 않는 것 (받아들인 위험)**
+- **개인 인증이 없다.** 비밀번호를 아는 동아리원은 누구나 아무 예약이나 만들고, 바꾸고, 취소할 수 있다.
+  예전 팀 PIN은 사람들이 쓰지 않아서 걷어냈다 (CHANGELOG 007).
+- **예약자·취소자 이름은 자기가 적는 값이다.** 남의 이름을 적을 수 있다. 막는 장치가 아니라
+  "누가 했는지 남겨서 대화로 풀게" 하는 기록이다 (011의 `booked_by`, `canceled_by`).
+- **브라우저의 "내 예약" 표시는 localStorage 기준이다.** 권한이 아니라 화면 편의다.
+
+이 모델이 바뀌는 신호: 외부 사람이 비밀번호를 알게 됐다, 장난 취소가 반복된다.
+그때는 비밀번호를 바꾸고 (`SITE_PASSWORD` 교체 → 기존 쿠키 전부 무효), 필요하면 개인 인증을 검토한다.
+
+## 2. 통제 장치
+
+| 영역 | 장치 | 위치 |
+|---|---|---|
+| 진입 | 공용 비밀번호 게이트. 쿠키 `br_gate = 발급시각.HMAC`, 180일 만료, 미래 시각 5분 넘으면 거절 | `middleware.ts`, `lib/gate.ts` |
+| 진입 | 공개 경로는 정확히 4개만: `/login`, `/api/health`, `/favicon.ico`, `/robots.txt` | `middleware.ts` |
+| 로그인 | 실패 10회/15분이면 잠금 (DB에 해시 키로 기록) | `008`, `app/login/actions.ts` |
+| 서버 액션 | 미들웨어와 별개로 모든 RPC 호출 전에 쿠키를 다시 확인 (`callRpc` → `passedGate`) | `app/actions.ts` |
+| 서버 액션 | 입력 검증: 30분 정렬·운영 시간, 이름 길이, 색은 팔레트 키만 | `app/actions.ts` |
+| DB 접근 | Supabase는 서버에서만, secret key로. 파일에 `server-only` | `lib/supabase.ts` |
+| DB 권한 | anon·authenticated 권한 전부 회수, 새 함수도 기본 권한 없음 | `009` |
+| DB 함수 | `security definer` + `search_path` 고정, 입력 재검증 (이름·예약자 20자, 메모 100자, 색 팔레트) | `003`~`011` |
+| DB 제약 | 겹침 `no_overlap`, `slot_aligned`(0/30분), `within_open_hours`, 지난 시간 트리거 | `001`, `008`, `010` |
+| 브라우저 | CSP: 스크립트는 nonce + `strict-dynamic`, `connect-src 'self'`, `frame-ancestors 'none'` | `middleware.ts` |
+| 브라우저 | HSTS, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy | `next.config.ts` |
+| 개발용 | `/api/tzcheck`는 운영에서 404 (그리고 게이트 뒤) | `app/api/tzcheck/route.ts` |
+| 비밀값 | `.env.local`은 커밋하지 않는다. 값은 Vercel 환경변수에만 | `.gitignore` |
+
+## 3. 알고 있는 항목 (받아들임)
+
+| 항목 | 판단 |
+|---|---|
+| CSP `style-src 'unsafe-inline'` | 팀 색·블록 위치를 인라인 style로 그린다. 스크립트는 nonce로 막혀 있어 영향이 작다. |
+| 어드바이저 INFO: `login_failures`, `pin_attempts`, `teams`에 RLS 정책 없음 | 의도다. 정책이 없으면 anon/authenticated는 아무것도 못 한다. 서버(service_role)만 쓴다. |
+| 어드바이저 WARN: `btree_gist`가 public 스키마 | 겹침 제약이 의존한다. 옮기면 제약을 다시 만들어야 해서 이득보다 위험이 크다. anon 권한이 없어 노출면도 없다. |
+| `p_pin` 받는 옛 함수들 | 의도적으로 남긴 호환 래퍼다. 실행 권한은 service_role만. |
+| `/api/health` 공개 | keepalive용. `{"ok":true,"db":"reachable"}` 외에 아무것도 내보내지 않는다. |
+| 예약자 이름이 비밀번호를 아는 사람 모두에게 보임 | 기존 댓글 예약도 이름이 공개였다. 20자 제한, 본인이 정한 표기. |
+
+## 4. 변경 체크리스트
+
+변경마다 해당하는 것을 확인하고, 5번 점검 기록에 결과를 남긴다.
+
+**코드**
+- [ ] 새 서버 액션·라우트가 게이트 쿠키를 확인하는가 (`callRpc` 경유 또는 `passedGate`)
+- [ ] 공개 경로(`PUBLIC_PATHS`)가 늘어나지 않았는가. 늘었다면 이유를 적는다
+- [ ] 폼 입력을 서버에서 다시 검증하는가 (클라이언트 검사만 믿지 않는다)
+- [ ] `dangerouslySetInnerHTML`, `eval`, 외부 스크립트·외부 fetch가 새로 생기지 않았는가 (CSP와 함께 확인)
+- [ ] Supabase 클라이언트·키가 클라이언트 컴포넌트로 새지 않는가
+- [ ] 개발용 라우트는 운영에서 404인가
+
+**DB**
+- [ ] 새 함수: `security definer`면 `set search_path`, `revoke ... from public, anon, authenticated`, `grant ... to service_role`
+- [ ] 새 테이블: RLS 켜기, anon 권한 없음
+- [ ] 함수 안에서 입력을 다시 검증하는가 (길이, 형식)
+- [ ] 적용 후 `has_function_privilege('anon', ...)`가 false인지 확인
+- [ ] 적용 후 Supabase 보안 어드바이저에 새 항목이 없는가
+
+**의존성·배포**
+- [ ] `npm audit --omit=dev`
+- [ ] 배포 후: `/` 비로그인 → `/login` 307, 보안 헤더, `/api/health`, Vercel 런타임 에러
+- [ ] 비밀값을 출력·커밋하지 않았는가
+
+## 5. 점검 기록
+
+### 2026-12-04 — 사용성 개선 (010, 011, 커밋 `74df24c`)
+
+**코드**
+- 세 서버 액션 모두 `callRpc` 맨 앞의 `passedGate()`를 거친다. 새 RPC(7인자 `create_reservation`, `cancel_reservation_as`)와 폴백 호출도 같은 경로다.
+- 새 입력: `startMin`/`endMin`은 30분 정렬·09:00~24:00을 서버에서 검사, 예약자·취소자는 필수 + 20자.
+- 새 공개 경로 없음. `dangerouslySetInnerHTML` 없음. 브라우저 쪽 새 외부 요청 없음.
+- `localStorage`에는 이름(예약자, 최근 팀 5개)만 둔다. 비밀값 없음.
+- 새 UI는 인라인 style을 더 쓴다. CSP `style-src 'unsafe-inline'`라 동작하고, 스크립트 정책은 그대로다.
+
+**DB (운영 적용 후 확인)**
+- 새 함수 2개: `security definer`, `search_path` 고정, anon·authenticated 실행 불가, service_role 가능.
+- `reservations_public` 뷰의 새 컬럼 `booked_by`: anon·authenticated 조회 불가.
+- `booked_by`/`canceled_by`에 길이 제약(1~20) + 함수 안 검사(`INVALID_BOOKER`).
+- 7인자 함수에 기본값을 두지 않아 오버로드 모호성이 없다 (PostgREST 이름 해석 5/5).
+- 보안 어드바이저: 새 항목 없음 (3번 표의 기존 항목만).
+
+**의존성·배포**
+- `npm audit --omit=dev`: 취약점 0.
+- 배포 `dpl_BYd4fHCJt1JRoQt9Eh5PFYr6v5wB` READY. 운영 확인:
+  - `/` 비로그인 → `307 /login?from=%2F`
+  - CSP(nonce + strict-dynamic), HSTS, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy 모두 있음
+  - `/api/tzcheck` 비로그인 → 307 (게이트). 코드에서 운영이면 404
+  - `/api/health` → `{"ok":true,"db":"reachable"}`
+  - Vercel 런타임 에러: 새 배포에서 0건
+
+**지켜볼 것**
+- 12-03 이전 배포에서 `PGRST303 JWT issued at future` 1건 (`loadWeek`). Vercel과 Supabase 사이 시계 차이로 보인다.
+  한 번뿐이었고 이번 변경과 무관하다. 반복되면 원인을 본다.
+- 12-02 `/api/health`의 `ENOTFOUND` 묶음은 Supabase 프로젝트가 잠들었다 깨어난 시기의 것이다.

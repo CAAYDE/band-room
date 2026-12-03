@@ -4,6 +4,7 @@
 각 항목에는 바뀐 것과 **왜 그렇게 했는지**를 함께 적는다. 코드만 봐서는 이유를 알기 어려운 결정이 많기 때문이다.
 
 - 설치·배포 방법은 [README](../README.md)를 본다.
+- 보안 모델과 변경 체크리스트는 [SECURITY.md](SECURITY.md)에 있다.
 - 처음 구현할 때 쓴 지시서는 [spec.md](spec.md)다. 그 뒤로 바뀐 내용은 이 문서에만 있다.
 - DB 마이그레이션은 [supabase/migrations](../supabase/migrations)에 번호순으로 있다. Supabase SQL Editor에서 순서대로 실행한다.
 
@@ -11,7 +12,7 @@
 
 ## 2026-12-03 — 사용성 개선: 30분 단위, 예약 시트 재구성, 개인연습, 예약자 이름
 
-**마이그레이션** 010, 011 · **시행착오와 검증 상세** [usability-worklog.md](usability-worklog.md)
+**마이그레이션** 010, 011 · **시행착오와 검증 상세** [usability-worklog.md](usability-worklog.md) · **보안 점검** [SECURITY.md](SECURITY.md)
 
 ### 배경
 밴드 공지 댓글로 받던 예약 약 40건을 분석했다.

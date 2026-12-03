@@ -9,6 +9,7 @@
 
 구현 지시서는 [`docs/spec.md`](docs/spec.md)에 있다.
 그 뒤로 무엇을 왜 바꿨는지는 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)에 정리되어 있다.
+보안 모델과 변경마다 돌리는 체크리스트는 [`docs/SECURITY.md`](docs/SECURITY.md)에 있다.
 
 ---
 
@@ -170,4 +171,5 @@ docs/
   spec.md               최초 구현 지시서 (rev.2)
   CHANGELOG.md          개발 기록 — 무엇을 왜 바꿨는지
   usability-worklog.md  2026-12 사용성 개선의 시행착오 기록
+  SECURITY.md           위협 모델, 통제 장치, 변경 체크리스트, 점검 기록
 ```
