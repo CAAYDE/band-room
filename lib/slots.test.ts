@@ -114,15 +114,32 @@ test("suggestAlternatives: 동률이면 늦은 시각 먼저", () => {
   assert.deepEqual(alt.map((a) => a.start), [h(14), h(11), h(14, 30)]);
 });
 
-test("buildCells: 둘 다 비면 1시간 칸 하나, 반만 비면 30분 칸", () => {
+test("buildCells: 빈 칸은 30분마다 하나 — 정시·반 어디서든 바로 시작", () => {
   const busy = [b("x", h(19, 30), h(21))];
   const cells = buildCells((m) => (isFree(busy, m, m + 30) ? "open" : "busy"));
   const at = (m: number) => cells.find((c) => c.start === m);
-  assert.deepEqual(at(h(18)), { start: h(18), span: 2, state: "open" });
+  assert.deepEqual(at(h(18)), { start: h(18), span: 1, state: "open" });
+  assert.deepEqual(at(h(18, 30)), { start: h(18, 30), span: 1, state: "open" });
   assert.deepEqual(at(h(19)), { start: h(19), span: 1, state: "open" });
   assert.equal(at(h(19, 30)), undefined);
   assert.equal(at(h(20)), undefined);
-  assert.deepEqual(at(h(21)), { start: h(21), span: 2, state: "open" });
+  assert.deepEqual(at(h(21, 30)), { start: h(21, 30), span: 1, state: "open" });
+  // 09:00~24:00 = 30칸에서 막힌 3칸을 뺀 27칸
+  assert.equal(cells.length, 27);
+});
+
+test("buildCells: 미리 작성(closed) 칸도 30분마다", () => {
+  const cells = buildCells(() => "closed");
+  assert.equal(cells.length, 30);
+  assert.ok(cells.every((c) => c.span === 1));
+});
+
+test("buildCells: 지난 칸은 앞뒤 모두 지났으면 1시간으로 합친다", () => {
+  const cells = buildCells((m) => (m < h(12) ? "past" : "open"));
+  const at = (m: number) => cells.find((c) => c.start === m);
+  assert.deepEqual(at(h(11)), { start: h(11), span: 2, state: "past" });
+  assert.equal(at(h(11, 30)), undefined);
+  assert.deepEqual(at(h(12)), { start: h(12), span: 1, state: "open" });
 });
 
 test("buildCells: 앞 30분은 지났고 뒤 30분은 남았으면 쪼갠다", () => {

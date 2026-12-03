@@ -129,8 +129,10 @@ export function pickDuration(
 }
 
 /**
- * 시간표의 빈 칸 만들기. 한 시간에 한 칸(터치 44px)을 기본으로 하고,
- * 그 시간 중 30분만 비었거나 앞뒤 30분의 상태가 다르면 30분 칸 두 개로 쪼갠다.
+ * 시간표의 빈 칸 만들기. 누를 수 있는 칸(open, closed)은 30분마다 하나다 —
+ * 19:30 시작이 흔해서, 칸을 누르는 것만으로 :30 에 시작할 수 있어야 한다.
+ * (예전엔 1시간 칸을 누르면 :00 으로 열리고, :30 은 시트에서 다시 골라야 했다.)
+ * 못 누르는 지난 칸(past)만 앞뒤가 같으면 1시간으로 합쳐 화면을 덜 어지럽게 한다.
  *
  * state(m) 은 그 30분 칸의 상태: "busy" 면 칸을 그리지 않는다.
  */
@@ -142,7 +144,7 @@ export function buildCells(
   for (let h = OPEN_MIN; h < CLOSE_MIN; h += 60) {
     const a = state(h);
     const b = state(h + SLOT);
-    if (a !== "busy" && a === b) {
+    if (a === "past" && b === "past") {
       out.push({ start: h, span: 2, state: a });
       continue;
     }

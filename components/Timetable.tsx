@@ -51,19 +51,23 @@ type Props = {
 /** 예약 한 건이 차지하는 칸 (분 단위). */
 type Block = { reservation: Reservation; dayIndex: number; start: number; end: number };
 
-/** 30분 한 줄 높이. 1시간 = 46px 로 예전 1시간 칸과 같다 (버튼 44px + m-px 2px). */
-const ROW = "1.4375rem";
+/**
+ * 30분 한 줄 높이 = 26px (버튼 24px + m-px 2px). 빈 칸을 30분마다 따로 누르게 되면서
+ * 23px → 26px 로 늘렸다. 더 키우면 하루(15시간)가 한 화면에서 너무 길어진다.
+ */
+const ROW_PX = 26;
+const ROW = `${ROW_PX / 16}rem`;
 /** 브라우저 시계 보정 한도. 이보다 크게 어긋나면 페이지가 오래된 캐시라고 보고 무시한다. */
 const MAX_SKEW_MS = 10 * 60_000;
 
 const rowOf = (minute: number) => (minute - OPEN_MIN) / SLOT + 2;
 
 /**
- * 블록 높이(30분 줄 수)에 들어가는 이름 줄 수. 한 줄 ≈ 12.5px, 30분 줄 = 23px.
+ * 블록 높이(30분 줄 수)에 들어가는 이름 줄 수. 한 줄 ≈ 12.5px, 30분 줄 = ROW_PX.
  * 개인연습은 아래에 "개인" 한 줄을 남긴다.
  */
 function nameLines(span: number, solo: boolean): number {
-  const lines = Math.floor((span * 23 - 6) / 12.5);
+  const lines = Math.floor((span * ROW_PX - 6) / 12.5);
   return Math.max(1, solo && span >= 2 ? lines - 1 : lines);
 }
 
@@ -451,7 +455,7 @@ export default function Timetable({
             );
           })}
 
-          {/* 시간 축 — 1시간마다 라벨 (2줄 차지). 가로 스크롤에도 고정. */}
+          {/* 시간 축 — 1시간마다 라벨, 그 아래 줄에 옅은 "30". 가로 스크롤에도 고정. */}
           {HOURS.map((h) => (
             <div
               key={`t-${h}`}
@@ -460,6 +464,13 @@ export default function Timetable({
             >
               <span className="sm:hidden">{h}</span>
               <span className="hidden sm:inline">{formatHour(h)}</span>
+              {/* 아래 줄(:30)의 맨 위에 맞춘다. 정시 라벨이 자기 줄 맨 위에 있는 것과 같은 규칙. */}
+              <span
+                aria-hidden
+                className="absolute right-1 top-1/2 pt-0.5 text-[9px] leading-none text-neutral-400 sm:right-1.5 dark:text-neutral-600"
+              >
+                30
+              </span>
             </div>
           ))}
 

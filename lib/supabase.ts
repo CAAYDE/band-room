@@ -69,7 +69,12 @@ export type Reservation = {
 };
 
 /** 자동완성과 "새 팀인가" 판정용. */
-export type TeamInfo = { name: string; color: string };
+export type TeamInfo = {
+  name: string;
+  color: string;
+  /** 최근(지난 TEAM_RECENT_DAYS 일 ~ 앞으로) 취소되지 않은 예약 수. 팀 이름 추천 순서·필터에 쓴다. */
+  recent: number;
+};
 
 export type Settings = {
   /** null 이면 주간 예약 횟수 무제한. */

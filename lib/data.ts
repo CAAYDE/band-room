@@ -28,6 +28,12 @@ const BASE_COLUMNS = "id, room_id, team_id, team_name, starts_at, ends_at, memo,
 const FULL_COLUMNS = `${BASE_COLUMNS}, team_color, booked_by`;
 /** 예약 기간이 반월 단위라 한 달 남짓이면 열려 있는 예약을 다 덮는다. */
 const UPCOMING_DAYS = 35;
+/**
+ * 팀 이름 추천(datalist)에는 이 기간 안에 예약이 있는 팀만 띄운다.
+ * teams 표에는 시험용 이름(폭도1, asd …)과 한 번 쓰고 만 이름이 쌓여 있어서,
+ * 전부 띄우면 목록이 길고 지저분하다. 표 자체는 색 조회에 계속 전부 쓴다.
+ */
+const TEAM_RECENT_DAYS = 60;
 
 export { isConfigured };
 
@@ -70,9 +76,17 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       .order("starts_at")
       .limit(500);
 
-  // 다섯 질의를 한 번에 보낸다. 주간 예약은 방을 통틀어도 수십 건 수준이라
+  // 최근 예약의 팀 이름만. 취소된 예약은 뷰가 이미 뺀다.
+  const readRecentTeams = () =>
+    supabase
+      .from("reservations_public")
+      .select("team_name")
+      .gte("starts_at", toUtcIso(addDays(now, -TEAM_RECENT_DAYS)))
+      .limit(2000);
+
+  // 여섯 질의를 한 번에 보낸다. 주간 예약은 방을 통틀어도 수십 건 수준이라
   // 방 구분 없이 받아 메모리에서 거르는 편이 왕복을 줄인다.
-  const [roomsRes, firstResv, firstUpcoming, teamsRes, settingsRes] = await Promise.all([
+  const [roomsRes, firstResv, firstUpcoming, teamsRes, settingsRes, recentRes] = await Promise.all([
     supabase
       .from("rooms")
       .select("id, name, sort_order, is_active")
@@ -87,6 +101,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       .select("max_reservations_per_week, max_duration_hours, booking_opens_at")
       .eq("id", 1)
       .single(),
+    readRecentTeams(),
   ]);
 
   // 011(booked_by)·005(team_color) 보다 이 코드가 먼저 배포되어도 시간표가 비지 않도록,
@@ -124,6 +139,16 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
   // 아래 둘은 보조 정보다. 실패해도 시간표는 그대로 보여준다.
   if (upcomingRes.error) console.error("[loadWeek] upcoming", upcomingRes.error);
   if (teamsRes.error) console.error("[loadWeek] teams", teamsRes.error);
+  if (recentRes.error) console.error("[loadWeek] recent teams", recentRes.error);
+
+  const recentCount = new Map<string, number>();
+  for (const r of (recentRes.data ?? []) as { team_name: string }[]) {
+    recentCount.set(r.team_name, (recentCount.get(r.team_name) ?? 0) + 1);
+  }
+  const teams: TeamInfo[] = ((teamsRes.data ?? []) as Omit<TeamInfo, "recent">[]).map((t) => ({
+    ...t,
+    recent: recentCount.get(t.name) ?? 0,
+  }));
 
   const rooms = (roomsRes.data ?? []) as Room[];
   const roomId = rooms.find((r) => r.id === requestedRoomId)?.id ?? rooms[0]?.id ?? "";
@@ -135,7 +160,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
     roomId,
     reservations: all.filter((r) => r.room_id === roomId),
     upcoming: normalize(upcomingRes.data ?? []),
-    teams: (teamsRes.data ?? []) as TeamInfo[],
+    teams,
     settings,
     error: resvRes.error ? "예약 목록을 불러오지 못했습니다. 잠시 후 새로고침해주세요." : null,
   };
