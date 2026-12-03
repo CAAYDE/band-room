@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import {
   HOURS,
   formatRangeKo,
-  isoFor,
+  isoForMin,
+  minuteRange,
   parseWeekKey,
   toKST,
   toUtcIso,
@@ -44,9 +45,13 @@ export async function GET() {
   ok("weekdayKo(월)", weekdayKo(new Date("2026-09-07T03:00:00Z")), "월");
   ok("weekdayKo(일)", weekdayKo(new Date("2026-09-13T03:00:00Z")), "일");
 
-  ok("isoFor 09시", isoFor("2026-09-07", 9), "2026-09-07T00:00:00.000Z");
-  ok("isoFor 23시", isoFor("2026-09-07", 23), "2026-09-07T14:00:00.000Z");
-  ok("isoFor 24시 → 다음날 00시", isoFor("2026-09-07", 24), "2026-09-07T15:00:00.000Z");
+  ok("isoForMin 09:00", isoForMin("2026-09-07", 540), "2026-09-07T00:00:00.000Z");
+  ok("isoForMin 19:30", isoForMin("2026-09-07", 19 * 60 + 30), "2026-09-07T10:30:00.000Z");
+  ok("isoForMin 23:30", isoForMin("2026-09-07", 23 * 60 + 30), "2026-09-07T14:30:00.000Z");
+  ok("isoForMin 24:00 → 다음날 00시", isoForMin("2026-09-07", 1440), "2026-09-07T15:00:00.000Z");
+  ok("isoForMin 월말 24:00 → 다음달 1일", isoForMin("2026-09-30", 1440), "2026-09-30T15:00:00.000Z");
+  ok("minuteRange 19:30–21:00", minuteRange("2026-09-07T10:30:00Z", "2026-09-07T12:00:00Z").join("-"), "1170-1260");
+  ok("minuteRange 자정 종료 = 1440", minuteRange("2026-09-07T14:30:00Z", "2026-09-07T15:00:00Z").join("-"), "1410-1440");
 
   ok("toUtcIso 는 Z 형태", toUtcIso(weekStart(new Date("2026-09-08T05:00:00Z"))), "2026-09-06T15:00:00.000Z");
   ok("toKST 시각", toKST("2026-09-07T00:00:00.000Z").getHours(), 9);
@@ -58,6 +63,11 @@ export async function GET() {
     "formatRangeKo",
     formatRangeKo(new Date("2026-09-07T00:00:00Z"), new Date("2026-09-07T02:00:00Z")),
     "9/7(월) 09:00–11:00",
+  );
+  ok(
+    "formatRangeKo 30분 단위",
+    formatRangeKo(new Date("2026-09-07T10:30:00Z"), new Date("2026-09-07T12:00:00Z")),
+    "9/7(월) 19:30–21:00",
   );
   ok(
     "formatRangeKo 24시 종료",

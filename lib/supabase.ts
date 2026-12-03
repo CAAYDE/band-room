@@ -64,7 +64,12 @@ export type Reservation = {
   created_at: string;
   /** 팀이 고른 팔레트 키. lib/colors.ts 참고. */
   team_color: string;
+  /** 예약한 사람 (011). 그 전에 만든 예약이나 옛 화면에서 만든 예약은 null. */
+  booked_by: string | null;
 };
+
+/** 자동완성과 "새 팀인가" 판정용. */
+export type TeamInfo = { name: string; color: string };
 
 export type Settings = {
   /** null 이면 주간 예약 횟수 무제한. */

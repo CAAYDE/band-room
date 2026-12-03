@@ -25,7 +25,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   // RPC 를 우회한 경우이므로 DB 천장(12시간)을 넘겼다는 뜻이다.
   max_duration_ceiling: "예약 길이가 너무 깁니다.",
   valid_range: "종료 시간이 시작 시간보다 빠릅니다.",
-  slot_aligned: "예약은 정시 단위로만 가능합니다.",
+  slot_aligned: "예약은 30분 단위로만 가능합니다.",
   within_open_hours: "운영 시간(09:00–24:00) 안에서만 예약할 수 있습니다.",
   // 008 의 reservations_not_in_past 트리거
   not_in_past: "이미 지난 시간은 예약할 수 없습니다.",
@@ -38,7 +38,7 @@ function minutesFrom(seconds: number | undefined): number {
 export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
   switch (result.code) {
     case "OVERLAP":
-      return "방금 다른 팀이 이 시간을 예약했어요. 시간표를 새로 불러왔습니다.";
+      return "방금 다른 팀이 이 시간을 예약했어요.";
     // INVALID_PIN / LOCKED / INVALID_PIN_FORMAT 은 006 이후 서버가 내지 않는다.
     // 배포 직후 예전 탭에서 넘어온 요청이 있을 수 있어 문구만 남겨둔다.
     case "INVALID_PIN":
@@ -48,7 +48,7 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
     case "WEEK_LIMIT":
       return `이번 주 예약 가능 횟수(${result.limit ?? 2}회)를 모두 사용했습니다.`;
     case "DURATION_LIMIT":
-      return `한 번에 최대 ${result.limit ?? 4}시간까지만 예약할 수 있습니다.`;
+      return `한 번에 최대 ${result.limit ?? 5}시간까지만 예약할 수 있습니다.`;
     case "NOT_OPEN_YET":
       return result.opens_at
         ? `아직 예약 오픈 전입니다. ${formatOpenKo(result.opens_at)}에 열립니다.`
@@ -62,6 +62,8 @@ export function messageFor(result: Extract<RpcResult, { ok: false }>): string {
         (result.constraint && CONSTRAINT_MESSAGES[result.constraint]) ??
         "예약할 수 없는 시간입니다."
       );
+    case "INVALID_BOOKER":
+      return "이름을 20자 이내로 입력해주세요.";
     case "INVALID_TEAM_NAME":
       return "팀 이름을 20자 이내로 입력해주세요.";
     case "MEMO_TOO_LONG":

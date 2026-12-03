@@ -80,6 +80,13 @@ Supabase SQL Editor에서 순서대로 실행한다.
 | 1 | `supabase/migrations/001_schema.sql` | 확장·테이블·제약·인덱스 |
 | 2 | `supabase/migrations/002_rls.sql` | RLS, `reservations_public` 뷰, Realtime (009 에서 해제) |
 | 3 | `supabase/migrations/003_functions.sql` | RPC 3종 + 권한 |
+| … | `004` ~ `009` | 각 파일 머리말과 [CHANGELOG](docs/CHANGELOG.md) 참고 |
+| 10 | `supabase/migrations/010_half_hour_slots.sql` | 30분 단위 예약, 최대 5시간 |
+| 11 | `supabase/migrations/011_booker_names.sql` | 예약자·취소자 이름, 7인자 `create_reservation`, `cancel_reservation_as` |
+
+**010·011은 코드 배포 전에 적용한다.** 순서가 바뀌어도 사이트가 멈추지는 않는다
+(30분 예약만 거절되고, 예약자 이름 없이 옛 함수로 저장된다). 하지만 기능이 반쯤만 동작한다.
+두 파일 모두 여러 번 실행해도 안전하다.
 
 ### 예약 기간과 자동 오픈 (007)
 
@@ -99,8 +106,10 @@ insert into rooms (name, sort_order) values ('제2합주실', 1);
 ## 검증
 
 ```bash
-bash supabase/tests/run.sh          # 스펙 체크리스트 58종
-TZ=UTC npm run dev                  # 그리고 /api/tzcheck 를 연다 (KST 계산 19종)
+bash supabase/tests/run.sh          # 스펙 체크리스트 58종 (001~003)
+bash supabase/tests/run_all.sh      # 001~011 을 운영 순서대로 적용 + 010/011 검증 46종
+node --experimental-strip-types --test lib/slots.test.ts   # 30분 슬롯·길이·대안 계산 18종
+TZ=UTC npm run dev                  # 그리고 /api/tzcheck 를 연다 (KST 계산 24종)
 ```
 
 `run.sh`는 일회용 Postgres 컨테이너를 띄운다. **이 스크립트만 Docker를 필요로 한다** —
@@ -149,13 +158,16 @@ components/
   LiveRefresher.tsx     서버에서 시간표 다시 받기 (평소 30초, 예약 오픈 직후 5초)
 lib/
   time.ts               Asia/Seoul 고정 날짜 계산 (여기 밖에서 Date 로컬 메서드 금지)
+  slots.ts              하루 안의 30분 슬롯 계산 — 빈 칸, 길이 칩, 겹침 대안 (순수 함수, 테스트 있음)
+  me.ts                 이 브라우저의 예약자 이름·최근 팀 이름 (localStorage), 개인연습 이름 규칙
   supabase.ts           서버 전용 Supabase 클라이언트 + 타입
   data.ts               주간 조회
   errors.ts             RPC code → 한국어 문구
 supabase/
-  migrations/           001 → 002 → 003
+  migrations/           001 → … → 011
   tests/                체크리스트 + 일회용 컨테이너 러너
 docs/
   spec.md               최초 구현 지시서 (rev.2)
   CHANGELOG.md          개발 기록 — 무엇을 왜 바꿨는지
+  usability-worklog.md  2026-12 사용성 개선의 시행착오 기록
 ```

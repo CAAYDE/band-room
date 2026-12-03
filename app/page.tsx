@@ -54,6 +54,8 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
               rooms={data.rooms}
               roomId={data.roomId}
               reservations={data.reservations}
+              upcoming={data.upcoming}
+              teams={data.teams}
               maxDurationHours={data.settings.max_duration_hours}
             />
           )}
