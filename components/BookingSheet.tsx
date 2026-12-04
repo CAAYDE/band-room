@@ -196,6 +196,9 @@ function formatRemain(ms: number): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+/** 오픈까지 이보다 많이 남았으면 서버에 보내지 않고 화면에서 "아직 안 열림"을 알린다. */
+const EARLY_LOCAL_MS = 3_000;
+
 /**
  * 서버 기준 현재 시각. 오픈 전에는 카운트다운을 위해 0.5초마다, 아니면 30초마다 갱신한다.
  */
@@ -358,7 +361,28 @@ function BookingForm({
     booked_by: editing ? editing.booked_by : booker.trim() || null,
   });
 
+  // 오픈 전에도 버튼은 누를 수 있다. 열렸는지는 서버(DB 시각)가 판정한다.
+  // 다만 아직 한참 남았으면 서버에 보내지 않고 여기서 안내한다 (오픈 직전 연타가 서버에 쌓이지 않게).
+  // 마지막 EARLY_LOCAL_MS 안쪽과 그 뒤는 무조건 서버로 보낸다. 이 시계 보정이 조금 어긋나도
+  // 정각에 누른 요청이 화면 쪽에서 막히는 일은 없다.
+  const [earlyMsg, setEarlyMsg] = useState<string | null>(null);
+  const notOpenMsg =
+    earlyMsg ?? (result && !result.ok && result.code === "NOT_OPEN_YET" ? result.message : null);
+
   const handleSubmit = (fd: FormData) => {
+    const clientNow = Date.now() + skewMs;
+    if (opensAtMs !== null && opensAtMs - clientNow > EARLY_LOCAL_MS) {
+      // 남은 시간은 바로 아래 카운트다운이 계속 보여준다.
+      setEarlyMsg(`아직 안 열렸어요. ${formatOpenKo(opensAtMs)}에 다시 눌러주세요.`);
+      return;
+    }
+    setEarlyMsg(null);
+    // 열리기 직전에 누른 것은 시간표에 미리 그리지 않는다. 거절되면 블록이 나타났다 사라져 헷갈린다.
+    if (opensAtMs !== null && clientNow < opensAtMs) {
+      inFlight.current = null;
+      formAction(fd);
+      return;
+    }
     const draft = buildDraft();
     // 수정이면 원래 블록을 감추고 새 위치에 그린다.
     const removeId = editing ? editing.id : null;
@@ -368,11 +392,11 @@ function BookingForm({
   };
 
   const missingWho = !isEdit && (!effectiveTeam || !booker.trim());
-  const blocked = pending || preOpen || !!conflict || startPassed || missingWho || dur <= 0;
+  // preOpen 은 막지 않는다 (위 handleSubmit 참고).
+  const blocked = pending || !!conflict || startPassed || missingWho || dur <= 0;
 
   let submitLabel = isEdit ? "수정하기" : "예약하기";
   if (pending) submitLabel = "처리 중…";
-  else if (preOpen && opensAtMs) submitLabel = `${formatRemain(opensAtMs - now)} 후 열림`;
 
   return (
     <form action={handleSubmit} className="space-y-5">
@@ -389,8 +413,8 @@ function BookingForm({
 
       {preOpen && opensAtMs ? (
         <p className="rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          <strong>{formatOpenKo(opensAtMs)}</strong>에 열려요. 미리 채워 두면 열리는 순간 바로
-          누를 수 있어요.
+          <strong>{formatOpenKo(opensAtMs)}</strong>에 열려요. 미리 채워 두고 그때 예약하기를
+          누르세요. 서버 시각으로 정각부터 바로 접수돼요.
         </p>
       ) : null}
 
@@ -596,27 +620,43 @@ function BookingForm({
         />
       </div>
 
-      <Message state={result} />
+      {/* "아직 안 열림"은 버튼 바로 위(하단 고정 영역)에 띄운다. 여기는 스크롤 아래라 눌러도 안 보인다. */}
+      {notOpenMsg ? null : <Message state={result} />}
 
       {/*
         제출 버튼은 시트 아래에 붙여 둔다. 대안 시간을 누르거나 오픈 카운트다운을 기다리는 동안
         스크롤하지 않고 바로 누를 수 있어야 한다 (오픈 직후 몇 초가 승부다).
       */}
-      <div className="sticky bottom-0 -mx-5 -mb-5 flex gap-2 border-t border-neutral-200 bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 dark:border-neutral-800 dark:bg-neutral-900">
-        <button
-          type="button"
-          onClick={onClose}
-          className="min-h-11 flex-1 rounded-lg border border-neutral-300 font-medium dark:border-neutral-700"
-        >
-          닫기
-        </button>
-        <button
-          type="submit"
-          disabled={blocked}
-          className="min-h-11 flex-[2] rounded-lg bg-neutral-900 font-medium tabular-nums text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
-        >
-          {submitLabel}
-        </button>
+      <div className="sticky bottom-0 -mx-5 -mb-5 border-t border-neutral-200 bg-white px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-3 dark:border-neutral-800 dark:bg-neutral-900">
+        {notOpenMsg ? (
+          <p
+            role="alert"
+            className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-center text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+          >
+            {notOpenMsg}
+          </p>
+        ) : null}
+        {preOpen && opensAtMs ? (
+          <p className="mb-2 text-center text-xs tabular-nums text-amber-700 dark:text-amber-300">
+            {formatRemain(opensAtMs - now)} 후 열림
+          </p>
+        ) : null}
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 flex-1 rounded-lg border border-neutral-300 font-medium dark:border-neutral-700"
+          >
+            닫기
+          </button>
+          <button
+            type="submit"
+            disabled={blocked}
+            className="min-h-11 flex-[2] rounded-lg bg-neutral-900 font-medium tabular-nums text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
+          >
+            {submitLabel}
+          </button>
+        </div>
       </div>
     </form>
   );

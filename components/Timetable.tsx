@@ -277,8 +277,8 @@ export default function Timetable({
 
   const todayKey = ymd(new Date(now));
 
-  // 아직 열리지 않은 기간의 날짜. 칸은 눌러서 "미리 작성"할 수 있지만,
-  // 제출 버튼은 오픈 시각까지 잠긴다. (서버도 NOT_OPEN_YET 으로 막는다)
+  // 아직 열리지 않은 기간의 날짜. 칸은 눌러서 "미리 작성"할 수 있고, 예약하기 버튼도 누를 수 있다.
+  // 열렸는지는 서버(DB now())가 판정한다. 열리기 전이면 NOT_OPEN_YET 으로 돌려보낸다.
   const closedDay = useMemo(
     () => dayKeys.map((k) => now < bookingOpensAt(k).getTime()),
     [dayKeys, now],
