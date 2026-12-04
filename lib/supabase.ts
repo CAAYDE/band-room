@@ -68,12 +68,10 @@ export type Reservation = {
   booked_by: string | null;
 };
 
-/** 자동완성과 "새 팀인가" 판정용. */
+/** 팀 색 조회와 "새 팀인가" 판정용. 이름 추천에는 쓰지 않는다 (추천은 기기별 기록만). */
 export type TeamInfo = {
   name: string;
   color: string;
-  /** 최근(지난 TEAM_RECENT_DAYS 일 ~ 앞으로) 취소되지 않은 예약 수. 팀 이름 추천 순서·필터에 쓴다. */
-  recent: number;
 };
 
 export type Settings = {

@@ -260,15 +260,9 @@ function BookingForm({
   const [memo, setMemo] = useState(editing?.memo ?? "");
 
   const teamColors = useMemo(() => new Map(teams.map((t) => [t.name, t.color])), [teams]);
-  // 추천 목록은 최근에 실제로 예약한 팀만, 자주 쓴 순서로. 오래된 이름도 직접 치면 그대로 쓸 수 있다.
-  const teamOptions = useMemo(
-    () =>
-      teams
-        .filter((t) => t.recent > 0 && !isSolo(t.name))
-        .sort((a, b) => b.recent - a.recent)
-        .map((t) => t.name),
-    [teams],
-  );
+  // 팀 이름 추천은 이 기기에서 예약한 팀만 (localStorage). 다른 사람·다른 기기의 팀 이름은 띄우지 않는다.
+  // 다른 팀 이름도 직접 치면 그대로 쓸 수 있다.
+  const teamOptions = recentTeams;
   const effectiveTeam = editing
     ? editing.team_name
     : solo
