@@ -1,5 +1,8 @@
 # 합주실 예약
 
+<img width="1917" height="861" alt="image" src="https://github.com/user-attachments/assets/335e8bc1-9299-4f79-80d4-85dbc37bfd92" />
+
+
 동아리 합주실 주간 예약 웹앱. 밴드앱 댓글 수기 작성을 대체한다.
 
 - Next.js 15 (App Router) + TypeScript + Tailwind v4
