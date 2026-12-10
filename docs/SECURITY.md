@@ -33,8 +33,9 @@
 | 서버 액션 | 입력 검증: 30분 정렬·운영 시간, 이름 길이, 색은 팔레트 키만 | `app/actions.ts` |
 | DB 접근 | Supabase는 서버에서만, secret key로. 파일에 `server-only` | `lib/supabase.ts` |
 | DB 권한 | anon·authenticated 권한 전부 회수, 새 함수도 기본 권한 없음 | `009` |
+| DB 권한 | RLS 정책 0개 → anon·authenticated는 GRANT가 다시 생겨도 행을 못 본다. 뷰 `reservations_public`은 `security_invoker` | `012` |
 | DB 함수 | `security definer` + `search_path` 고정, 입력 재검증 (이름·예약자 20자, 메모 100자, 색 팔레트) | `003`~`011` |
-| DB 제약 | 겹침 `no_overlap`, `slot_aligned`(0/30분), `within_open_hours`, 지난 시간 트리거 | `001`, `008`, `010` |
+| DB 제약 | 겹침 `no_overlap`, `slot_aligned`(0/30분), `within_open_hours`, 지난 시간 트리거, 길이(`booked_by_len`, `canceled_by_len`, `memo_len`, `team_name_len`) | `001`, `008`, `010`, `011`, `012` |
 | 브라우저 | CSP: 스크립트는 nonce + `strict-dynamic`, `connect-src 'self'`, `frame-ancestors 'none'` | `middleware.ts` |
 | 브라우저 | HSTS, `X-Frame-Options: DENY`, `nosniff`, Referrer-Policy, Permissions-Policy | `next.config.ts` |
 | 개발용 | `/api/tzcheck`는 운영에서 404 (그리고 게이트 뒤) | `app/api/tzcheck/route.ts` |
@@ -45,7 +46,8 @@
 | 항목 | 판단 |
 |---|---|
 | CSP `style-src 'unsafe-inline'` | 팀 색·블록 위치를 인라인 style로 그린다. 스크립트는 nonce로 막혀 있어 영향이 작다. |
-| 어드바이저 INFO: `login_failures`, `pin_attempts`, `teams`에 RLS 정책 없음 | 의도다. 정책이 없으면 anon/authenticated는 아무것도 못 한다. 서버(service_role)만 쓴다. |
+| 어드바이저 INFO: `login_failures`, `pin_attempts`, `teams`에 RLS 정책 없음 (012 적용 후 `rooms`, `settings`, `reservations`도 → 6건) | 의도다. 정책이 없으면 anon/authenticated는 아무것도 못 한다. 서버(service_role)만 쓴다. |
+| Preview 배포에는 `SUPABASE_SECRET_KEY`가 없다 (anon 키만) | 009 이후 Preview 는 DB 를 읽지 못한다. 운영 데이터가 Preview 로 새지 않으니 그대로 둔다. Preview 에서 확인이 필요해지면 그때 별도 키를 검토한다. |
 | 어드바이저 WARN: `btree_gist`가 public 스키마 | 겹침 제약이 의존한다. 옮기면 제약을 다시 만들어야 해서 이득보다 위험이 크다. anon 권한이 없어 노출면도 없다. |
 | `p_pin` 받는 옛 함수들 | 의도적으로 남긴 호환 래퍼다. 실행 권한은 service_role만. |
 | `/api/health` 공개 | keepalive용. `{"ok":true,"db":"reachable"}` 외에 아무것도 내보내지 않는다. |
@@ -65,7 +67,8 @@
 
 **DB**
 - [ ] 새 함수: `security definer`면 `set search_path`, `revoke ... from public, anon, authenticated`, `grant ... to service_role`
-- [ ] 새 테이블: RLS 켜기, anon 권한 없음
+- [ ] 새 테이블: RLS 켜기, anon 권한 없음, `using (true)` 같은 전체 공개 정책 만들지 않기
+- [ ] 뷰를 만들거나 `create or replace view`로 다시 정의할 때: `with (security_invoker = true)` (빠뜨리면 옵션이 초기화된다)
 - [ ] 함수 안에서 입력을 다시 검증하는가 (길이, 형식)
 - [ ] 적용 후 `has_function_privilege('anon', ...)`가 false인지 확인
 - [ ] 적용 후 Supabase 보안 어드바이저에 새 항목이 없는가
@@ -88,6 +91,62 @@
 - 확인: 로컬 E2E 35/35 — 앱의 DB 요청은 전부 `service_role`, 새 RPC만 사용, 4xx/5xx·콘솔 오류 없음. 운영 DB·운영 사이트는 건드리지 않았다.
 - 디버깅 중 `node_modules/next`(라우터·react-dom)에 임시 로그를 넣었다. 백업본으로 되돌린 뒤 `.next`를 지우고 다시 빌드해 로그 흔적이 없는 것을 확인했다.
 - `npm audit --omit=dev`는 의존성을 바꾸지 않아 생략.
+
+### 2026-12-10 — 외부 체크리스트로 전체 점검 (코드 변경 없음)
+
+운영 `band-room-six.vercel.app`(배포 `dpl_5RTTCDFfwVrzRXw9QaJkBftvWcrk`)과 Supabase 운영 DB에서 직접 확인했다.
+체크리스트는 "개인 로그인 + 팀 소속" 모델을 전제로 하지만, 이 앱은 공용 비밀번호 게이트라 2번의 일부 항목은 1번 위협 모델의 "받아들인 위험"에 해당한다.
+
+**1. 비로그인 접근** — 통과
+- 쿠키 없이 `/` → `307 /login?from=%2F`.
+- `/?week=2026-12-07` + `RSC: 1`(+ `_rsc`, prefetch 헤더) → 307, 본문 15바이트, 예약 데이터 없음.
+- 가짜 `Next-Action` POST → 307 (미들웨어가 먼저 막음. 액션 안에서도 `passedGate` 재확인).
+- 우회 시도: `/loginX`·`/index`·`/%2F`·`/api/tzcheck` → 307, `/login/`·`/api/health/` → 308(슬래시 정리) 후 정확 일치 경로로만, 위조 쿠키 → 307.
+- matcher `/((?!_next/static/).*)`는 `_rsc` 요청과 모든 페이지를 덮는다.
+- 참고: `/_next/image`는 Vercel이 미들웨어 전에 처리한다(2번 표 "게이트 뒤"는 사실과 다름). 다만 원본을 게이트 뒤 경로로 주면 307이라
+  페이지 데이터는 새지 않고, 공개 정적 파일(`/favicon.ico`)만 변환된다. 영향 없음으로 판단.
+- 주의: `band-room.vercel.app`은 **이 프로젝트가 아니다**(다른 사람의 사이트). 공유할 때 주소를 헷갈리지 않는다.
+
+**2. Server Action 인가**
+- 생성·변경·취소 세 액션 모두 `callRpc` 맨 앞에서 `passedGate()`로 쿠키를 다시 검증한다. — 통과
+- "세션 사용자의 팀 == 예약의 team_id" 검증 — 해당 없음. 개인/팀 인증이 없어서 비밀번호를 아는 사람은 누구나 수정·취소할 수 있다(받아들인 위험, 1번).
+- `team_id`는 클라이언트가 보내지 않는다. RPC가 `team_name`으로 찾거나 만든다. `booked_by`·`canceled_by`는 본인이 적는 이름이다(받아들인 위험, 1번). 길이는 서버·DB 양쪽에서 1~20자.
+
+**3. Supabase 권한**
+- 서버는 secret key(service_role)를 쓴다 → RLS를 우회하므로 앱 코드(게이트 + `passedGate`)와 RPC 안의 검증이 방어선이다. 브라우저에는 키가 없다.
+- 모든 public 테이블 RLS 켜짐. anon·authenticated는 모든 테이블·뷰 SELECT 불가, 예약 RPC 8개 실행 불가 (모두 `security definer`).
+- 보안 어드바이저: 0건은 아니다. INFO 3(`login_failures`·`pin_attempts`·`teams` 정책 없음), WARN 1(`btree_gist` public) — 모두 3번 표의 기존 항목, 새 항목 없음.
+
+**4. 입력 검증** — 통과
+- 겹침: `no_overlap` exclusion constraint (`canceled_at is null`인 것끼리).
+- `valid_range`(ends > starts), `slot_aligned`(0/30분), `within_open_hours`, `max_duration_ceiling`(12h), 지난 시간은 트리거 `reservations_not_in_past`. 액션에서도 30분·운영시간·순서를 먼저 본다.
+- 메모 100자·팀 이름 20자는 RPC 안에서 검사한다(쓰기 경로는 RPC뿐). 컬럼 CHECK 제약은 없다 — 아래 "개선 후보".
+
+**5. 응답 최소화**
+- `select('*')` 없음. `reservations_public`에서 컬럼을 명시한다(`lib/data.ts` `FULL_COLUMNS`).
+- `booked_by`는 화면에 쓰인다(예약자 표시, "먼저 연락" 안내) → 유지.
+- `team_id`·`created_at`은 화면이 읽지 않는데 응답에 실린다. 의미 없는 UUID·시각이라 위험은 낮다 — 아래 "개선 후보".
+
+**개선 후보 → 같은 날 반영** (CHANGELOG 2026-12-10)
+- 예약 조회에서 `team_id`, `created_at`을 뺐다. 화면으로 가는 예약 행은 `id, room_id, team_name, starts_at, ends_at, memo, team_color, booked_by`뿐이다.
+- `012_length_constraints.sql` (후속 리뷰 반영, 로컬 검증 완료 · 운영 미적용)
+  - 길이·공백 제약 4개: `memo_len`(≤100), `team_name_len`·`booked_by_len`·`canceled_by_len`(앞뒤 공백 없음 + 1~20자).
+    `" "` 같은 공백 이름이 1자로 통과하던 것을 막는다. `char_length`라 한글은 1글자로 센다.
+  - 뷰 `reservations_public`: `security_invoker = true`, anon·authenticated 권한 재회수.
+    조회 결과 지금 뷰는 소유자 postgres 권한으로 돌고(옵션 없음), anon·authenticated SELECT 는 이미 없었다.
+  - 002의 `using (true)` 읽기 정책 3개 삭제. anon 에 테이블 권한이 없어 쓰이진 않았지만, GRANT 하나로 예약 전체가 열리는 상태였다.
+  - 앱 영향 없음 확인: 운영은 `SUPABASE_SECRET_KEY` 사용(Vercel 환경변수 이름으로 확인, 값은 보지 않음),
+    service_role·postgres 모두 BYPASSRLS, service_role 은 밑 테이블 SELECT 보유, FORCE RLS 없음, Realtime 발행 없음.
+  - **적용 후 확인할 것**: 파일 끝 확인 쿼리(제약 4행, `security_invoker=true`, 정책 0개, anon SELECT false),
+    사이트에서 시간표가 보이는지, 보안 어드바이저는 INFO "정책 없음" 6건 + 기존 WARN 1건 외에 새 항목이 없는지.
+- 비로그인 RSC 재확인 (12-10 KST): `/?week=2026-12-07&_rsc=…`에 `RSC: 1` 단독 / `+Next-Router-Prefetch` / `+Next-Router-State-Tree`
+  세 가지 모두 `307 /login`, 본문 15바이트, `booked_by`·`team_name`·`starts_at` 0건.
+- 수정·취소 흐름: 로컬 스택(001~012 적용)에서 E2E로 확인했다. 내 예약·남의 예약 수정·취소, 새 예약 모두 화면과 DB가 일치 (CHANGELOG 2026-12-10).
+  이때 앱의 DB 요청은 전부 `service_role`이었고, 012 적용 상태에서도 시간표가 정상이었다.
+- 012 로컬 검증: `run_all.sh` 85/85, 012 없는 DB 대조 실험에서 012 항목 16개 실패(= 테스트가 실제로 012를 잡는다).
+  "GRANT 재부여" 실험: 012 전 anon 이 예약 12건을 봄 → 012 후 0건. PostgREST 직접 호출은 토큰 없음·anon 401, authenticated 403 (42501).
+- 남의 예약을 수정하면 그 팀이 내 기기의 "최근 팀"에 들어가 "(내 예약)"으로 보인다. 표시만의 문제이고 권한과 무관하다 (권한은 원래 없다 — 1번 위협 모델).
+- `npm audit --omit=dev`는 의존성을 바꾸지 않아 생략. 새 `dangerouslySetInnerHTML`·외부 요청 없음.
 
 ### 2026-12-05 — 오픈 전 예약 버튼 열기
 

@@ -353,12 +353,10 @@ function BookingForm({
   const buildDraft = (): Reservation => ({
     id: `draft-${Date.now()}`,
     room_id: roomId,
-    team_id: "",
     team_name: effectiveTeam,
     starts_at: isoForMin(date, start),
     ends_at: isoForMin(date, end),
     memo: memo.trim() || null,
-    created_at: new Date().toISOString(),
     team_color: sendColor || originalColor,
     booked_by: editing ? editing.booked_by : booker.trim() || null,
   });

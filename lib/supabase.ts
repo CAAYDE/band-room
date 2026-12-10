@@ -56,12 +56,10 @@ export type Room = {
 export type Reservation = {
   id: string;
   room_id: string;
-  team_id: string;
   team_name: string;
   starts_at: string;
   ends_at: string;
   memo: string | null;
-  created_at: string;
   /** 팀이 고른 팔레트 키. lib/colors.ts 참고. */
   team_color: string;
   /** 예약한 사람 (011). 그 전에 만든 예약이나 옛 화면에서 만든 예약은 null. */

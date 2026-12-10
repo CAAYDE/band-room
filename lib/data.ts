@@ -23,7 +23,11 @@ export type WeekData =
       error: string | null;
     };
 
-const BASE_COLUMNS = "id, room_id, team_id, team_name, starts_at, ends_at, memo, created_at";
+/**
+ * 화면이 쓰는 컬럼만 고른다. team_id·created_at 은 뷰에 있지만 화면이 읽지 않으므로
+ * 내려보내지 않는다 (응답 최소화 — SECURITY.md 2026-12-10).
+ */
+const BASE_COLUMNS = "id, room_id, team_name, starts_at, ends_at, memo";
 /** 005 이후 team_color, 011 이후 booked_by. */
 const FULL_COLUMNS = `${BASE_COLUMNS}, team_color, booked_by`;
 /** 예약 기간이 반월 단위라 한 달 남짓이면 열려 있는 예약을 다 덮는다. */
