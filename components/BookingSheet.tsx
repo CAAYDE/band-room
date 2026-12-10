@@ -325,7 +325,9 @@ function BookingForm({
     if (!result) return;
 
     if (result.ok) {
-      rememberBooking(effectiveTeam, isEdit ? "" : booker);
+      // 새 예약만 "이 기기의 팀"으로 기억한다. 수정은 남의 예약일 수도 있다 (누구나 수정 가능).
+      // 수정한 팀을 기억하면 그 뒤로 그 팀 예약이 전부 "내 예약"으로 보이고 조율 안내가 사라진다.
+      if (!isEdit) rememberBooking(effectiveTeam, booker);
       inFlight.current = null;
       onClose();
       return;

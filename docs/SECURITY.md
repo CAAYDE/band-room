@@ -77,6 +77,18 @@
 
 ## 5. 점검 기록
 
+### 2026-12-10 — 수정 후 시트 멈춤, 남의 예약 수정 시 "최근 팀" 기억 (CHANGELOG 같은 날)
+
+- 바꾼 것: `app/loading.tsx` 삭제, `BookingSheet` 성공 처리에서 수정일 때 `rememberBooking`을 부르지 않음, `app/page.tsx` 주석. DB 변경 없음.
+- 새 서버 액션·라우트·공개 경로 없음. 제출 경로는 그대로 `callRpc` → `passedGate` → RPC. 미들웨어·CSP 변경 없음.
+- 폼 검증·`dangerouslySetInnerHTML`·`eval`·외부 스크립트/요청 변화 없음. Supabase 키는 여전히 서버에만 있다.
+- "최근 팀"은 localStorage 표시용이고 권한이 아니다(1번 위협 모델). 이번 수정은 남의 팀이 "내 예약"으로 잘못 보여
+  "먼저 연락해 조율" 안내가 사라지던 표시 문제를 없앤다. 누구나 수정·취소할 수 있다는 점은 그대로다(받아들인 위험).
+- `loading.tsx` 삭제는 렌더링 동작만 바꾼다. 게이트 밖으로 나가는 데이터는 없다 (페이지는 그대로 게이트 뒤 `force-dynamic`).
+- 확인: 로컬 E2E 35/35 — 앱의 DB 요청은 전부 `service_role`, 새 RPC만 사용, 4xx/5xx·콘솔 오류 없음. 운영 DB·운영 사이트는 건드리지 않았다.
+- 디버깅 중 `node_modules/next`(라우터·react-dom)에 임시 로그를 넣었다. 백업본으로 되돌린 뒤 `.next`를 지우고 다시 빌드해 로그 흔적이 없는 것을 확인했다.
+- `npm audit --omit=dev`는 의존성을 바꾸지 않아 생략.
+
 ### 2026-12-05 — 오픈 전 예약 버튼 열기
 
 - 새 서버 액션·라우트·공개 경로·DB 변경 없음. 제출 경로는 그대로 `callRpc` → `passedGate` → RPC다.

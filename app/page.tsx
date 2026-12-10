@@ -7,6 +7,18 @@ import { nowKST, parseWeekKey, toUtcIso, weekStart } from "@/lib/time";
 // 예약 화면은 항상 최신이어야 한다. 정적 캐시에 올리지 않는다.
 export const dynamic = "force-dynamic";
 
+/*
+ * 이 경로에는 loading.tsx 를 두지 않는다 (2026-12-10 에 뺐다).
+ *
+ * loading.tsx 는 이 페이지를 Suspense 경계로 감싼다. 서버 액션(revalidatePath)이나
+ * router.refresh() 로 새 RSC 트리를 받을 때, 아직 풀리지 않은 RSC 조각이 이 "이미 화면에 있는"
+ * 경계 안에서 잠깐 suspend 하는 경우가 있다. 그 조각이 그 자리에서 바로 풀리면 React(Next 15.5
+ * 내장 19.2 canary)가 재시도 신호를 잃어버리고, 트랜지션 전체가 다음 갱신(LiveRefresher 30초)
+ * 전까지 커밋되지 않는다. 증상: 수정은 저장됐는데 시트가 "처리 중…"에 멈춤 (모바일 E2E 3~4/9).
+ * 경계가 없으면 같은 suspend 가 루트에서 처리되어 정상적으로 재시도된다 (0/12, 반복 검증은 CHANGELOG).
+ * 다시 넣으려면 Next/React 를 올린 뒤 같은 E2E 로 먼저 확인할 것.
+ */
+
 type SearchParams = Promise<{ week?: string; room?: string }>;
 
 export default async function Page({ searchParams }: { searchParams: SearchParams }) {
