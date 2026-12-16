@@ -80,6 +80,15 @@
 
 ## 5. 점검 기록
 
+### 2026-12-16 — Supabase PGRST303 재시도 (CHANGELOG 같은 날)
+
+- 새 서버 액션·라우트·공개 경로·DB 변경 없음. `passedGate` 확인은 그대로 RPC 호출 앞에 있다.
+- 재시도는 401 + PGRST303 일 때만, 최대 2번. 같은 Supabase 주소로 같은 요청을 보낼 뿐 새 외부 요청은 없다.
+  게이트 없이 열린 `/api/health`·로그인도 거절이 이어질 때 요청이 최대 3배가 되지만 횟수가 고정돼 있다.
+- 로그에는 오류 코드와 횟수만 남긴다 (키·주소·예약 내용 없음).
+- 빌드 결과 `.next/static` 에 `SUPABASE_SECRET_KEY`·재시도 코드 없음 → 서버에만 있다.
+- `npm audit --omit=dev` 0건. 배포 후 확인은 아직 하지 않았다.
+
 ### 2026-12-10 — 수정 후 시트 멈춤, 남의 예약 수정 시 "최근 팀" 기억 (CHANGELOG 같은 날)
 
 - 바꾼 것: `app/loading.tsx` 삭제, `BookingSheet` 성공 처리에서 수정일 때 `rememberBooking`을 부르지 않음, `app/page.tsx` 주석. DB 변경 없음.

@@ -1,5 +1,6 @@
 import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { fetchWithJwtRetry } from "@/lib/retry";
 
 /**
  * Supabase 는 서버에서만 부른다. 브라우저에는 URL 도 키도 내려보내지 않는다.
@@ -40,6 +41,7 @@ export function createServerClient(): SupabaseClient {
   }
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: fetchWithJwtRetry },
   });
 }
 

@@ -165,6 +165,7 @@ lib/
   slots.ts              하루 안의 30분 슬롯 계산 — 빈 칸, 길이 칩, 겹침 대안 (순수 함수, 테스트 있음)
   me.ts                 이 브라우저의 예약자 이름·최근 팀 이름 (localStorage), 개인연습 이름 규칙
   supabase.ts           서버 전용 Supabase 클라이언트 + 타입
+  retry.ts              Supabase 가 PGRST303 으로 거절한 요청만 다시 보내는 fetch
   data.ts               주간 조회
   errors.ts             RPC code → 한국어 문구
 supabase/
