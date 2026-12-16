@@ -160,6 +160,7 @@ components/
   Timetable.tsx         그리드, 슬롯/블록 배치, 주·방 이동
   BookingSheet.tsx      바텀시트(모바일) / 모달(PC) — 생성·상세·수정·취소
   LiveRefresher.tsx     서버에서 시간표 다시 받기 (평소 30초, 예약 오픈 직후 5초)
+  Maintenance.tsx       시간표를 못 불러올 때 대신 뜨는 점검 안내
 lib/
   time.ts               Asia/Seoul 고정 날짜 계산 (여기 밖에서 Date 로컬 메서드 금지)
   slots.ts              하루 안의 30분 슬롯 계산 — 빈 칸, 길이 칩, 겹침 대안 (순수 함수, 테스트 있음)

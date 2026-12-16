@@ -1,5 +1,6 @@
 import Timetable from "@/components/Timetable";
 import LiveRefresher from "@/components/LiveRefresher";
+import Maintenance from "@/components/Maintenance";
 import { loadWeek } from "@/lib/data";
 import { isGateEnabled } from "@/lib/gate";
 import { nowKST, parseWeekKey, toUtcIso, weekStart } from "@/lib/time";
@@ -49,13 +50,9 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
         <SetupNotice />
       ) : (
         <>
-          {data.error ? (
-            <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-              {data.error}
-            </p>
-          ) : null}
-
-          {data.rooms.length === 0 ? (
+          {data.unavailable ? (
+            <Maintenance />
+          ) : data.rooms.length === 0 ? (
             <p className="rounded-lg border border-neutral-200 p-4 text-sm text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
               등록된 합주실이 없습니다. <code>rooms</code> 테이블에 한 건 이상 넣어주세요.
             </p>
@@ -73,7 +70,7 @@ export default async function Page({ searchParams }: { searchParams: SearchParam
           )}
 
           {/* 주간 상한이 null 이면 무제한이므로 안내할 것이 없다. */}
-          {data.settings.max_reservations_per_week !== null ? (
+          {!data.unavailable && data.settings.max_reservations_per_week !== null ? (
             <p className="mt-6 text-center text-xs text-neutral-500">
               한 팀당 주 {data.settings.max_reservations_per_week}회까지 예약할 수 있습니다.
             </p>

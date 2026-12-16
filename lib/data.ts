@@ -20,7 +20,8 @@ export type WeekData =
       upcoming: Reservation[];
       teams: TeamInfo[];
       settings: Settings;
-      error: string | null;
+      /** 시간표를 그릴 수 없다. 빈 시간표는 "전부 비어 있음"으로 읽히므로 점검 안내를 대신 보여준다. */
+      unavailable: boolean;
     };
 
 /**
@@ -32,6 +33,11 @@ const BASE_COLUMNS = "id, room_id, team_name, starts_at, ends_at, memo";
 const FULL_COLUMNS = `${BASE_COLUMNS}, team_color, booked_by`;
 /** 예약 기간이 반월 단위라 한 달 남짓이면 열려 있는 예약을 다 덮는다. */
 const UPCOMING_DAYS = 35;
+/**
+ * 조회 전체의 제한 시간. supabase-js 는 503 같은 응답을 1·2·4초 간격으로 다시 시도하고,
+ * 응답이 아예 없으면 더 오래 매달린다. 짧은 끊김은 넘기되 장애면 점검 안내를 빨리 띄운다.
+ */
+const LOAD_TIMEOUT_MS = 5000;
 
 export { isConfigured };
 
@@ -56,6 +62,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
   const start = weekStart(anchor);
   const end = addDays(start, 7);
   const now = new Date();
+  const signal = AbortSignal.timeout(LOAD_TIMEOUT_MS);
 
   const readWeek = (columns: string) =>
     supabase
@@ -63,7 +70,8 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       .select(columns)
       .gte("starts_at", toUtcIso(start))
       .lt("starts_at", toUtcIso(end))
-      .order("starts_at");
+      .order("starts_at")
+      .abortSignal(signal);
 
   const readUpcoming = (columns: string) =>
     supabase
@@ -72,7 +80,8 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       .gt("ends_at", toUtcIso(now))
       .lt("starts_at", toUtcIso(addDays(now, UPCOMING_DAYS)))
       .order("starts_at")
-      .limit(500);
+      .limit(500)
+      .abortSignal(signal);
 
   // 다섯 질의를 한 번에 보낸다. 주간 예약은 방을 통틀어도 수십 건 수준이라
   // 방 구분 없이 받아 메모리에서 거르는 편이 왕복을 줄인다.
@@ -82,14 +91,21 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       .select("id, name, sort_order, is_active")
       .eq("is_active", true)
       .order("sort_order")
-      .order("name"),
+      .order("name")
+      .abortSignal(signal),
     readWeek(FULL_COLUMNS),
     readUpcoming(FULL_COLUMNS),
-    supabase.from("teams").select("name, color").order("created_at", { ascending: false }).limit(500),
+    supabase
+      .from("teams")
+      .select("name, color")
+      .order("created_at", { ascending: false })
+      .limit(500)
+      .abortSignal(signal),
     supabase
       .from("settings")
       .select("max_reservations_per_week, max_duration_hours, booking_opens_at")
       .eq("id", 1)
+      .abortSignal(signal)
       .single(),
   ]);
 
@@ -120,7 +136,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
       upcoming: [],
       teams: [],
       settings,
-      error: "합주실 목록을 불러오지 못했습니다. 잠시 후 새로고침해주세요.",
+      unavailable: true,
     };
   }
 
@@ -143,7 +159,7 @@ export async function loadWeek(anchor: Date, requestedRoomId?: string): Promise<
     upcoming: normalize(upcomingRes.data ?? []),
     teams,
     settings,
-    error: resvRes.error ? "예약 목록을 불러오지 못했습니다. 잠시 후 새로고침해주세요." : null,
+    unavailable: resvRes.error !== null,
   };
 }
 
